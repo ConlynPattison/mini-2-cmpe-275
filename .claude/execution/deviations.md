@@ -165,6 +165,34 @@ and returns None on `grpc.RpcError` or the closed-channel `ValueError`.
     `leave()` returned, so this normally passes at once).
   - The >4 MB test (D4) pushes about 4.8 MB from A to B and then joins D through A.
 
+### Peer app, tools, end-to-end tests (phase 4)
+- **REPL output format** (the plan fixes only READY, WORKLOAD_DONE and ERR): writes print `OK`;
+  `get` prints the value as JSON, or `(nil)` when missing or deleted (so a stored `null` prints
+  `null`); `ctr` prints the integer; `smembers` prints a sorted JSON list; `peers` prints
+  `<replica_id> <status> <address> hb=<n>` per member; `hash` prints the state hash; `status` prints
+  the status dict as JSON; `leave`/`quit` print `BYE` after leaving.
+- **`put <key> <value>`**: the value is the rest of the line, so it may contain spaces
+  (`put s hello world` stores `"hello world"`). Keys cannot contain spaces in the REPL.
+- **End of stdin** is treated like `quit` (graceful leave, exit 0). Ctrl-C in either mode also leaves
+  gracefully. `--no-repl` serves in a `time.sleep` loop because on Windows Ctrl-C cannot interrupt
+  an `Event.wait()` without a timeout.
+- **`--seeds` and `--seeds-file`** may be combined; their addresses are concatenated in that order.
+- **Workload pacing** follows a fixed schedule (`start + i / rate`), so slow operations do not lower
+  the average rate. Values in the random workload are `random.randrange(1_000_000)`.
+- **stdout/stdin are reconfigured to UTF-8 and line-buffered**: on Windows, pipes otherwise use the
+  locale code page, and buffered output would hide READY from the parent process.
+- **`launch.py`** passes `--host <host-ip>` as well as `--advertise`, so `--host-ip 127.0.0.1` (the
+  default) binds loopback only and triggers no firewall prompt. It starts peer 0, waits for its
+  READY line, then starts the others (each waits for its predecessor's READY). Output after READY is
+  echoed with an `[i]` prefix. On Ctrl-C it waits up to 5 s for the peers' graceful leaves, then
+  terminates stragglers.
+- **`status.py` row format**: `<id8>  <address>  entries=N tombstones=N hash=<12 hex> alive=N gone=N
+  left=N` (counts exclude the peer itself), or `--------  <address>  UNREACHABLE`. It inserts the
+  repo root into `sys.path` so it runs from any directory. No reachable peer counts as `DIVERGED`.
+- **e2e tests** use the fast test timings, `--host 127.0.0.1`, and a reader thread per process.
+  The counter test uses `--rate 200` so 200 increments take 1 s (the default 20/s would take 10 s).
+  The op-log check runs its own scenario with `--exit-after-workload`, which also covers that flag.
+
 ---
 
 ## 3. Platform findings
@@ -181,6 +209,14 @@ and returns None on `grpc.RpcError` or the closed-channel `ValueError`.
   `macosx_11_0_universal2`; the Intel Mac needs macOS 11 or later.
 - **F5. Line endings.** Git on Windows (autocrlf) warns that LF will become CRLF in the working copy.
   Harmless: Python and the generated code do not care, and op logs are written with explicit `\n`.
+- **F6. A newcomer briefly treats dead peers as alive (design behavior, not a bug).** A joining node
+  copies every member row from the seed's snapshot, including rows of peers that are already gone.
+  Under the §6.2 merge rule a newly learned row gets `last_change = now`, so the newcomer reports a
+  dead peer as `alive` until `fail_timeout` passes without a heartbeat rise, and pushes and syncs to it
+  meanwhile (which on Windows costs full timeouts, F1). Seen in the phase 4 crash test: right after
+  joining, the newcomer showed `alive=3 gone=0` while the survivors showed `alive=2 gone=1`; all three
+  agreed within `fail_timeout`. Candidate for discovery (join after a crash; a gone-status hint in the
+  snapshot would be a variation, not baseline).
 
 ---
 

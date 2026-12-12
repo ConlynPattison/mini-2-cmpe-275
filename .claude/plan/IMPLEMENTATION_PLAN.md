@@ -560,7 +560,7 @@ current; the Deviations log below is complete.
 | 1 Store | done (72 tests pass on Windows, Python 3.13.17) | 2026-12-12 |
 | 2 Membership + node skeleton | done (95 tests pass on Windows, Python 3.13.17) | 2026-12-12 |
 | 3 Replication | done (107 tests pass on Windows, Python 3.13.17) | 2026-12-12 |
-| 4 Peer app, tools, e2e | not started | |
+| 4 Peer app, tools, e2e | done (112 tests pass on Windows, Python 3.13.17, about 27 s) | 2026-12-12 |
 | 5 LAN validation | not started | |
 
 Deviations (append only):

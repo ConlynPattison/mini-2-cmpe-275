@@ -43,7 +43,9 @@ Phase 2 (membership + node skeleton) — done and reviewed. `mini2/membership.py
 `mini2/node.py` skeleton, `tests/helpers.py`, `tests/test_membership.py`, `tests/test_membership_live.py`.
 Phase 3 (replication) — done and reviewed. `mini2/node.py` now has the data API, sender and sync
 threads, Push/Sync handlers and `leave`; `tests/test_replication.py`; 107 tests pass (about 14 s).
-Phase 4 (peer app, tools, e2e) in progress.
+Phase 4 (peer app, tools, e2e) — done and reviewed (launch.py Ctrl-C checked by hand). `peer.py`, `tools/launch.py`,
+`tools/status.py`, `README.md`, `tests/test_e2e.py`; 112 tests pass (about 27 s).
+Phase 5 (LAN validation: `tools/netcheck.py`, runbook, results template) in progress.
 macOS test runs are deferred until all phases are done (reviewer decision).
 
 Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;
@@ -57,6 +59,9 @@ add to it whenever the implementation departs from or interprets the plan (and l
 - Install: `python -m pip install -r requirements.txt`
 - Regenerate gRPC code after editing the proto: `python tools/gen_proto.py`
 - Run tests: `python -m pytest -q`
+- One peer with a REPL: `python peer.py --port 50051` (`help` lists commands)
+- Several local peers: `python tools/launch.py --count 4 [-- <peer.py args>]`
+- Convergence check: `python tools/status.py ADDR... [--wait 10]` or `--hosts hosts.txt`
 
 ## Layout
 See `.claude/plan/IMPLEMENTATION_PLAN.md` §4. Do not add modules without asking.
