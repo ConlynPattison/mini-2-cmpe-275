@@ -53,8 +53,11 @@ Phase 6 (measurement) — build done and reviewed; tagged `baseline-v1`: op-log 
 `peer.py` flags and REPL `mark`/`crash`, `tools/analyze.py`, `tools/sweep.py`,
 `docs/measurement-runbook.md`, `docs/results/measure/README.md`, `tests/test_measure.py`,
 `tests/test_analyze.py`; 139 tests pass (about 42 s). Deviations D8–D12 approved. Collection
-starts after T1–T8 pass, from the commit tagged `baseline-v1`.
-macOS test runs are deferred until all phases are done (reviewer decision).
+starts after T1–T8 pass, from the commit tagged `baseline-v2`.
+macOS validation — done 2026-12-12 (Intel Mac, macOS 14.8.9): 139 tests pass (11 of 11 runs, about 40 s),
+T3–T7 rehearsed on loopback, M4 dry run 15/15. Fixes D13–D15 approved and applied (port reuse, clock-step
+false alarms, `dirty` flag); 142 tests pass on the Mac. Tagged `baseline-v2`. Before the LAN
+sessions: run the suite on Windows. Details in `.claude/execution/deviations.md` (D13–D15, F7–F11).
 
 Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;
 add to it whenever the implementation departs from or interprets the plan (and log deviations in §9).
@@ -95,6 +98,7 @@ Claude Code working material (plan, skills, and the `design/`, `docs/`, `executi
 - Windows does not refuse a connection to a closed localhost port promptly: the RPC runs to its
   deadline. Any first call to a dead peer costs its full timeout. Keep RPC timeouts on the heartbeat
   path at or below the heartbeat interval (deviation D5).
+- The server sets `grpc.so_reuseport = 0` (D13); without it macOS lets two peers bind the same port.
 - gRPC reconnect backoff defaults to growing up to 120 s; channels cap it at 5 s (deviation D6).
 - Make every outgoing RPC through `Node._call` (returns None on failure). `stop()` closes channels
   before joining threads so in-flight calls are cancelled instead of outliving the join (D7).

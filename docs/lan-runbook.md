@@ -77,8 +77,8 @@ differ, both are given.
 
 ### On the Mac only: port-reuse check
 
-gRPC may let two servers bind the same port on macOS without an error (open item in
-`.claude/execution/deviations.md`). Check it once:
+By default gRPC lets two servers bind the same port on macOS without an error. The baseline turns this
+off (`.claude/execution/deviations.md` D13). Confirm it once:
 
 ```bash
 python peer.py --port 50059 --host 127.0.0.1 --no-repl --log-dir logs/portcheck   # terminal 1
@@ -86,8 +86,8 @@ python peer.py --port 50059 --host 127.0.0.1 --no-repl --log-dir logs/portcheck 
 ```
 
 Expected: the second fails with `Failed to bind to address 127.0.0.1:50059` (this is what Windows
-does). If the second prints `READY` instead, record that in the T1 results; it means two peers
-could silently share a port on the Mac. Stop both with Ctrl-C.
+does). If the second prints `READY` instead, stop: the laptop is running code older than
+`baseline-v2`. Stop both with Ctrl-C.
 
 ### Before every session
 

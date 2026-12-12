@@ -95,7 +95,11 @@ SCENARIOS = {
 
 
 def environment() -> dict:
-    """Return this machine's environment for run.json (measurement plan §3, Reproducibility)."""
+    """Return this machine's environment for run.json (measurement plan §3, Reproducibility).
+
+    `dirty` means a tracked file differs from the commit. Untracked files do not count: hosts files
+    and the results of earlier runs are always present during collection.
+    """
     import grpc
     import google.protobuf
 
@@ -111,7 +115,7 @@ def environment() -> dict:
         return {"implementation": c.implementation, "resolution": c.resolution, "adjustable": c.adjustable,
                 "monotonic": c.monotonic}
 
-    status = git("status", "--porcelain")
+    status = git("status", "--porcelain", "--untracked-files=no")
     return {"commit": git("rev-parse", "HEAD"), "dirty": bool(status) if status is not None else None,
             "host": socket.gethostname(), "os": platform.platform(), "python": platform.python_version(),
             "cpu_count": os.cpu_count(), "clock_monotonic": clock("monotonic"), "clock_time": clock("time"),

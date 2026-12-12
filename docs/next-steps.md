@@ -1,6 +1,7 @@
 # Next steps after the baseline build
 
-The baseline library and its measurement tooling are complete and tagged **`baseline-v1`**. What
+The baseline library and its measurement tooling are complete. `baseline-v1` was
+validated on the Mac; the fixes from that check go into **`baseline-v2`**, which every later step uses. What
 remains is running things on the real laptops: confirm the code works on macOS, validate the
 system on the LAN, collect the baseline dataset, and summarize it. This page says what each step
 means, who does it, what it needs, and when it counts as done. Do the steps in order; each one
@@ -12,7 +13,9 @@ depends on the one before.
 |---|---|
 | Library, peer app, tools (Phases 0–5) | Done, reviewed, tests pass on Windows |
 | Measurement tooling (Phase 6 build) | Done, reviewed, tagged `baseline-v1` |
-| Test suite on macOS | **Not run yet** (deferred until now) |
+| Fixes from the Mac check (D13-D15) | Done on the Mac, 142 tests pass; tagged `baseline-v2`; **to do:** run the suite on Windows |
+| Test suite on macOS | Done 2026-12-12: 139 passed, 11 of 11 runs |
+| Mac port-reuse check | Done 2026-12-12: two peers could share a port; fixed (D13) |
 | LAN validation sessions T1–T8 | **Not run yet** |
 | Baseline dataset (scenarios M1–M6) | **Not collected yet** |
 | `docs/results/measure/SUMMARY.md` | **Not written yet** |
@@ -28,15 +31,15 @@ Key documents:
 
 ## Step 0: Publish the code (owner: repo owner, ~1 min)
 
-**What it means.** Commits and the `baseline-v1` tag exist only on the development laptop. The
-other laptops get the code from GitHub, so it has to be pushed first.
+**What it means.** The other laptops get the code and the `baseline-v2` tag from GitHub, so both have
+to be pushed first.
 
 ```bash
 git push origin main
-git push origin baseline-v1
+git push origin baseline-v2
 ```
 
-**Done when** `git ls-remote --tags origin` lists `baseline-v1`.
+**Done when** `git ls-remote --tags origin` lists `baseline-v2`.
 
 ---
 
@@ -51,7 +54,7 @@ process signals). This step confirms the code works there before anyone relies o
 ```bash
 git clone https://github.com/ConlynPattison/mini-2-cmpe-275.git   # or git pull in an existing clone
 cd mini-2-cmpe-275
-git checkout baseline-v1
+git checkout baseline-v2
 python3.13 -m venv .venv && source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m pytest -q
@@ -63,7 +66,11 @@ terminals. The second should fail with `Failed to bind`. If it prints `READY`, t
 silently share a port on the Mac; report it (fix: the gRPC server option `grpc.so_reuseport = 0`,
 which needs approval).
 
-**Done when** `pytest` reports all tests passed (139 at `baseline-v1`) and the port-reuse result is
+**Result (2026-12-12).** The tests pass. The port check found that the second peer does print `READY`.
+That is fixed (D13), so the second peer now fails with `Failed to bind`. Every laptop runs the suite again
+from `baseline-v2` before Step 2. Details: `.claude/execution/deviations.md`, D13-D15 and section 3.
+
+**Done when** `pytest` reports all tests passed (142 at `baseline-v2`) and the port-reuse result is
 known. **If tests fail:** do not work around them. Send the failing test names and output back for
 a fix; a fix means a new commit and a new tag (`baseline-v2`), and every later step uses that tag.
 
@@ -85,7 +92,7 @@ wired LAN before measuring it. Each session is a pass/fail check of one behavior
 | T7 | A graceful leave mid-workload loses none of its writes |
 | T8 | A 30 s partition heals and converges; overwritten keys counted |
 
-**Needs.** All three laptops on `baseline-v1` with tests passing, fixed IPs, Wi-Fi off, sleep
+**Needs.** All three laptops on `baseline-v2` with tests passing, fixed IPs, Wi-Fi off, sleep
 disabled, firewall rules, and `hosts.txt` / `hosts1.txt` (all in the runbook checklist).
 
 **How.** Follow `docs/lan-runbook.md` exactly. For each session copy `docs/results/TEMPLATE.md` to
@@ -114,7 +121,7 @@ code, so the only difference between the two datasets is the mechanism the varia
 | M5 discovery and join | LAN | V3 baseline, join under writes |
 | M6 crash and partition | LAN | failure detection, partition heal, overwritten keys |
 
-**Needs.** Step 2 passed; every laptop on the same tag (`baseline-v1` unless a fix produced a later
+**Needs.** Step 2 passed; every laptop on the same tag (`baseline-v2` unless a fix produced a later
 one); `hosts-probe.txt` for clock measurements; the one-time logging-cost check on the M4 laptops.
 
 **How.** Follow `docs/measurement-runbook.md`.
@@ -149,7 +156,6 @@ tag, rerunning the same scenarios.
 ## Open items carried forward
 
 From `.claude/execution/deviations.md` §4:
-- **Mac port reuse**: resolved by the Step 1 check.
 - **Windows: calls to a crashed peer** wait out full timeouts until it is marked gone (up to 5 s),
   briefly delaying sync rounds and pushes. Known and unchanged; M6 data will show its size.
 - **A newcomer briefly treats dead peers as alive** (finding F6), until `fail_timeout` passes.

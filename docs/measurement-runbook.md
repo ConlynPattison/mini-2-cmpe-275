@@ -19,7 +19,7 @@ Laptop 1 is the **reference laptop**: cross-host times are converted to its cloc
 
 ## Before the first run
 
-1. **Same tagged code everywhere.** On every laptop: `git fetch --tags && git checkout baseline-v1`,
+1. **Same tagged code everywhere.** On every laptop: `git fetch --tags && git checkout baseline-v2`,
    then `python -m pytest -q` passes. Record `git rev-parse --short HEAD`.
 2. **Probe hosts file.** Create `hosts-probe.txt` (used only for clock measurements):
    ```

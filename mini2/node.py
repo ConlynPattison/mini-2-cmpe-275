@@ -46,6 +46,11 @@ SERVER_WORKERS = 16
 # values up to 64 KB can exceed that. -1 removes the limit (plan §9; .claude/execution/deviations.md D4).
 GRPC_OPTIONS = [("grpc.max_receive_message_length", -1), ("grpc.max_send_message_length", -1)]
 
+# gRPC sets SO_REUSEPORT where the OS has it, so on macOS a second peer could bind a port already in
+# use and silently take its traffic. Off, the second bind fails, as it does on Windows
+# (plan §9; .claude/execution/deviations.md D13).
+SERVER_OPTIONS = GRPC_OPTIONS + [("grpc.so_reuseport", 0)]
+
 # gRPC's reconnect backoff grows to 120 s by default, so a cached channel to a peer that comes back
 # at the same address (partition heal, restart on the same port) could stay failed for minutes.
 # Capping it near the default fail timeout lets probes see the peer again within seconds
@@ -183,7 +188,7 @@ class Node:
                 raise RuntimeError("Node.start() called twice")
             self._started = True
 
-        server = grpc.server(futures.ThreadPoolExecutor(max_workers=SERVER_WORKERS), options=GRPC_OPTIONS)
+        server = grpc.server(futures.ThreadPoolExecutor(max_workers=SERVER_WORKERS), options=SERVER_OPTIONS)
         pb_grpc.add_ReplicaServicer_to_server(_Servicer(self), server)
         bound = server.add_insecure_port(f"{self._host}:{self._port}")
         if bound == 0:

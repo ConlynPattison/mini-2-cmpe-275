@@ -3,6 +3,7 @@ import json
 import time
 
 import grpc
+import pytest
 
 from helpers import FAST, free_port, make_nodes, start_node, wait_until
 from mini2 import Node, replica_pb2, replica_pb2_grpc
@@ -110,6 +111,16 @@ def test_stop_is_idempotent_and_safe_before_start():
     node = start_node()
     node.stop()
     node.stop()
+
+
+def test_second_node_on_the_same_port_is_refused():
+    # Without grpc.so_reuseport=0, macOS lets both bind and splits traffic between them (D13).
+    with make_nodes(1) as [first]:
+        port = int(first.address.rsplit(":", 1)[1])
+        with pytest.raises(RuntimeError):
+            start_node(port=port)
+    with make_nodes(1, port=port) as [again]:  # the port is usable again once the first node stops
+        assert again.address == first.address
 
 
 def test_log_dir_none_writes_nothing(tmp_path):

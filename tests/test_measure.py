@@ -10,6 +10,8 @@ from mini2 import replica_pb2
 from mini2.node import entry_to_pb, member_to_pb
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import sweep  # noqa: E402
 
 
 def records(log_dir: Path, replica_id: str | None = None) -> list[dict]:
@@ -186,6 +188,23 @@ def test_repl_commands_work_during_a_workload(tmp_path):
 
 
 # --- sweep ------------------------------------------------------------------------------------
+
+def test_dirty_flag_ignores_untracked_files(tmp_path, monkeypatch):
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "-c", "commit.gpgsign=false", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    monkeypatch.setattr(sweep, "ROOT", tmp_path)
+    code = tmp_path / "code.py"
+    code.write_text("a = 1\n", encoding="utf-8")
+    git("init")
+    git("add", "code.py")
+    git("commit", "-m", "x")
+    (tmp_path / "hosts.txt").write_text("127.0.0.1:1\n", encoding="utf-8")
+    assert sweep.environment()["dirty"] is False
+    code.write_text("a = 2\n", encoding="utf-8")
+    assert sweep.environment()["dirty"] is True
+
 
 def test_sweep_smoke_writes_run_analysis_and_logs(tmp_path):
     result = subprocess.run([sys.executable, str(ROOT / "tools" / "sweep.py"), "--scenario", "SMOKE",

@@ -236,6 +236,17 @@ def test_clock_step_is_flagged(tmp_path):
     assert [f["replica"] for f in result["flags"] if f["flag"] == "clock_step"] == [A]
 
 
+def test_one_odd_line_is_not_a_clock_step(tmp_path):
+    # The process was paused 0.2 s between reading t_wall and t_mono for the line at 2.1.
+    recs = two_peers_alive() + [R(A, "get", 2.0, mono=2.0, key="k", ts=None, writer=None),
+                                R(A, "get", 2.1, mono=2.3, key="k", ts=None, writer=None),
+                                R(A, "get", 2.4, mono=2.4, key="k", ts=None, writer=None),
+                                stop(A, 3.0), stop(B, 3.0)]
+    result = analyze.analyze(write_logs(tmp_path, recs))
+    assert result["metrics"]["clock_health"]["replicas"][A]["clock_step"] is False
+    assert not [f for f in result["flags"] if f["flag"] == "clock_step"]
+
+
 # --- failures ---------------------------------------------------------------------------------
 
 def crash_logs(crash_event: bool) -> list[dict]:

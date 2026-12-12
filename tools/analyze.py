@@ -30,7 +30,7 @@ from collections import Counter, defaultdict
 from itertools import pairwise
 from pathlib import Path
 
-CLOCK_STEP_S = 0.050  # a jump in t_wall - t_mono larger than this is a clock step (plan §3)
+CLOCK_STEP_S = 0.050  # a lasting jump in t_wall - t_mono larger than this is a clock step (plan §3)
 LOW_VERSION = (-1, "")
 
 
@@ -218,10 +218,20 @@ def apply_clock_model(info: dict, model: dict) -> None:
 
 
 def clock_steps(info: dict, flags: list) -> dict:
-    """Per replica, the largest jump in t_wall - t_mono between consecutive lines (plan §3)."""
+    """Per replica, the largest lasting jump in t_wall - t_mono between consecutive lines (plan §3).
+
+    OpLog.write reads the two clocks one after the other, so a process paused between the reads
+    writes one line with a wrong offset and the next line is back to normal. That is not a clock
+    step: each offset is replaced by the median of itself and its neighbors, which removes a single
+    odd line and keeps a lasting jump at full size. The first and last lines have one neighbor and
+    stay as they are, so a jump there is still flagged.
+    """
     result = {}
     for rid, ri in info.items():
-        offsets = [r["t_wall"] - r["t_mono"] for r in ri["records"]]
+        raw = [r["t_wall"] - r["t_mono"] for r in ri["records"]]
+        offsets = list(raw)
+        for i in range(1, len(raw) - 1):
+            offsets[i] = statistics.median(raw[i - 1:i + 2])
         jump = max((abs(b - a) for a, b in pairwise(offsets)), default=0.0)
         result[rid] = {"max_jump_ms": ms(jump), "clock_step": jump > CLOCK_STEP_S}
         if jump > CLOCK_STEP_S:

@@ -28,6 +28,9 @@ Sections:
 | D10 | 6 | `netcheck.py` offset files gain `local_ips` (the hosts-file IPs on the measuring machine). | `tools/netcheck.py` | 2026-12-12 |
 | D11 | 6 | Run folder names include the cell (local: `<YYYYMMDD-HHMMSS>-<cell>-r<k>`; LAN: `<YYYYMMDD-HHMM>-<label>`), not the plan's `<YYYYMMDD-HHMM>-r<k>`. | `tools/sweep.py`, `docs/measurement-runbook.md` | 2026-12-12 |
 | D12 | 6 | Extra tool options: `sweep.py --env`, `--record`, `--cell` and a test-only `SMOKE` scenario; `analyze.py --whole-log`. | `tools/sweep.py`, `tools/analyze.py` | 2026-12-12 |
+| D13 | 6 | The server sets `grpc.so_reuseport = 0`, so a second peer on a port already in use fails to start. | `mini2/node.py` `SERVER_OPTIONS` | 2026-12-12 |
+| D14 | 6 | The clock-step check (measurement plan §3) ignores a jump that affects a single op-log line. | `tools/analyze.py` `clock_steps` | 2026-12-12 |
+| D15 | 6 | `dirty` in `run.json` counts changed tracked files only, not untracked files. | `tools/sweep.py` `environment` | 2026-12-12 |
 
 ### D4: gRPC message size
 
@@ -124,6 +127,20 @@ and returns None on `grpc.RpcError` or the closed-channel `ValueError`.
   analysis and `logs.zip` as local runs; `--cell` reruns one failed cell; `SMOKE` is the tiny
   scenario the sweep smoke test (§8) needs; `--whole-log` forces the M5/M6 window rule when a label
   is missing.
+
+### D13-D15: fixes from the macOS validation
+
+- **D13, port reuse.** See F7. With the option off, the second peer exits with `Failed to bind`, as on
+  Windows, and a peer can still restart on the same port right after `kill -9`. Limit: a `127.0.0.1` bind
+  can still overlap a `0.0.0.0` bind on the same port; LAN peers all bind `0.0.0.0`. Test:
+  `test_second_node_on_the_same_port_is_refused`.
+- **D14, clock steps.** See F9. Each `t_wall - t_mono` offset is replaced by the median of itself and its
+  two neighbors before jumps are measured, so one odd line is ignored and a lasting jump keeps its full
+  size. The first and last lines are not smoothed, so an odd one there is still flagged. The odd line's
+  own cross-host times stay off by the pause. Reanalyzing the 15 dry-run logs removed the one false flag
+  and changed no metric outside `clock_health`. Test: `test_one_odd_line_is_not_a_clock_step`.
+- **D15, `dirty`.** See F11. A new, uncommitted source file is not detected; changes to tracked code are.
+  Test: `test_dirty_flag_ignores_untracked_files`.
 
 ---
 
@@ -310,20 +327,54 @@ and returns None on `grpc.RpcError` or the closed-channel `ValueError`.
   agreed within `fail_timeout`. Candidate for discovery (join after a crash; a gone-status hint in the
   snapshot would be a variation, not baseline).
 
+### macOS validation (2026-12-12)
+
+Laptop 1: Intel i7-9750H, macOS 14.8.9, Python 3.13.7 (Homebrew), commit `41af098` (code identical to
+`baseline-v1`; only `docs/next-steps.md` differs). All pinned wheels installed.
+
+| Check | Result |
+|---|---|
+| `python -m pytest -q` | 139 passed in 41 s, then 10 of 10 further runs passed (37-41 s each) |
+| Port-reuse check | **Failed** at `baseline-v1`: the second peer prints `READY` (F7). Fixed by D13 |
+| T3-T7 rehearsed with the runbook's flags, six peers on loopback | All pass conditions met; every Ctrl-C was a clean leave |
+| Crash detection (default timings, T6) | Survivors marked the killed peer gone after 5.8-6.1 s; no live peer was marked gone |
+| Restart on the same port right after `kill -9` | Works, with a new replica id |
+| Two of six peers suspended 15 s (`kill -STOP`/`-CONT`) | Marked gone; membership healed 2.6 s after resuming; converged |
+| `launch.py` Ctrl-C in a terminal | All four peers left gracefully |
+| M4 dry run (one repeat, 15 cells) | 15 of 15 OK, 6.2 MB (F10) |
+| Logging cost | 22 us per op-log line |
+
+Not covered: anything needing the LAN (T1, T2, T8, cross-laptop clock correction, what the Mac's
+adapter does when unplugged), and M2/M3L, which the runbook assigns to laptop 2. The rehearsal does
+not replace T3-T7 on the LAN.
+
+- **F7. macOS: two peers can bind the same port.** Both print `READY` and neither reports an error;
+  in the check, the second peer answered all six `Status` calls. A peer left over from an earlier
+  session could therefore take a new peer's traffic. Fixed by D13.
+- **F8. macOS refuses connections promptly.** An RPC to a closed localhost port failed with
+  `UNAVAILABLE` in under 2 ms, against the full timeout on Windows (F1). Laptop 1 detects and skips
+  a dead local process faster than laptops 2 and 3; keep this in mind when comparing M6 data by laptop.
+- **F9. `clock_step` can be a false alarm.** The dry run's `v64-b1-r1000` cell was flagged with a
+  66.9 ms jump. One op-log line was off and the next was back to normal: the process was paused
+  between the `time.time()` and `time.monotonic()` calls in `OpLog.write`. A real step persists.
+  Same-host metrics use `t_mono` and are unaffected. Fixed by D14.
+- **F10. M4 saturates on the Mac in three cells**: `v65536-b1-r1000`, `v65536-b16-r100` and
+  `v65536-b16-r1000` (maximum lag 0.7, 7.8 and 18.8 s; 51-73% of writes delivered by supersession).
+  Expected (measurement plan section 10, decision 4). Every cell converged with no undelivered writes.
+  These are dry-run numbers, not baseline data, and were not kept in the repo.
+- **F11. `run.json` would nearly always say `dirty: true` (any OS).** `sweep.py` counted untracked files,
+  so `hosts.txt` or an earlier run's uncommitted results set the flag even when the code is unmodified.
+  Checked by creating `hosts.txt`. Fixed by D15.
+
 ---
 
 ## 4. Open items
 
-- **Port reuse on macOS (unverified).** gRPC sets `SO_REUSEPORT` on platforms that support it, which
-  may let two peers bind the same port on the Mac without an error, splitting traffic. On Windows a
-  second bind is refused (`RuntimeError: Failed to bind`, WSA error 10048), checked in phase 5. The
-  Mac check is a step in `docs/lan-runbook.md`; if the second peer starts, the fix is the server
-  option `("grpc.so_reuseport", 0)`, which would need reviewer approval.
-- **macOS test run** of the full suite is deferred until all phases are done (reviewer decision);
-  the runbook checklist runs `python -m pytest -q` on every laptop.
+- ~~Port reuse on macOS~~: fixed 2026-12-12 (F7, D13). **Still to do:** run the suite on Windows with the fix.
+- ~~macOS test run~~: done 2026-12-12 (section 3, macOS validation).
 - **LAN sessions T1–T8** are run by the team; results go in `docs/results/` for analysis.
 - **Phase 6 collection** (measurement runbook) starts after T1–T8 pass, from the commit tagged
-  `baseline-v1`. D8–D12 approved 2026-12-12; the build commit is tagged `baseline-v1`.
+  `baseline-v2` (`baseline-v1` plus D13-D15).
 - **Push and Sync to dead-but-not-yet-gone peers on Windows (known, unchanged).** Until a crashed
   peer is marked gone (up to `fail_timeout`, 5 s by default), the sync thread may pick it and wait the
   full `SYNC_TIMEOUT` (5 s) on Windows, skipping that many sync rounds; the sender waits up to
