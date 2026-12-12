@@ -53,11 +53,14 @@ Phase 6 (measurement) — build done and reviewed; tagged `baseline-v1`: op-log 
 `peer.py` flags and REPL `mark`/`crash`, `tools/analyze.py`, `tools/sweep.py`,
 `docs/measurement-runbook.md`, `docs/results/measure/README.md`, `tests/test_measure.py`,
 `tests/test_analyze.py`; 139 tests pass (about 42 s). Deviations D8–D12 approved. Collection
-starts after T1–T8 pass, from the commit tagged `baseline-v2`.
+starts after T1–T8 pass, from the commit tagged `baseline-v3`.
 macOS validation — done 2026-12-12 (Intel Mac, macOS 14.8.9): 139 tests pass (11 of 11 runs, about 40 s),
 T3–T7 rehearsed on loopback, M4 dry run 15/15. Fixes D13–D15 approved and applied (port reuse, clock-step
-false alarms, `dirty` flag); 142 tests pass on the Mac. Tagged `baseline-v2`. Before the LAN
-sessions: run the suite on Windows. Details in `.claude/execution/deviations.md` (D13–D15, F7–F11).
+false alarms, `dirty` flag); 142 tests pass on the Mac. Tagged `baseline-v2`. Details in
+`.claude/execution/deviations.md` (D13–D15, F7–F11).
+LAN helper (D16) — built 2026-12-12: `tools/lanrun.py`, `tests/test_lanrun.py`, design in
+`.claude/plan/LAN_HELPER_DESIGN.md`; 160 tests pass on the Mac (about 2 min). Before the LAN sessions: run the
+suite on Windows, then tag `baseline-v3`.
 
 Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;
 add to it whenever the implementation departs from or interprets the plan (and log deviations in §9).
@@ -74,6 +77,8 @@ add to it whenever the implementation departs from or interprets the plan (and l
 - Several local peers: `python tools/launch.py --count 4 [-- <peer.py args>]`
 - Convergence check: `python tools/status.py ADDR... [--wait 10]` or `--hosts hosts.txt`
 - Local measurement sweep: `python tools/sweep.py --scenario M2|M3L|M4 [--repeats 3] [--cell NAME]`
+- LAN helper, every laptop: `python tools/lanrun.py agent --laptop N --allow <laptop 1 IP>`; then on laptop 1:
+  `python tools/lanrun.py run --check`, `... run --session T1 ... T7`, `... run --scenario M1 M3 M5a M5b M6a`
 - Analyze one run's logs: `python tools/analyze.py <logs dir or logs.zip> [--offsets-before D --offsets-after D --ref-ip IP]`
 
 ## Layout
@@ -108,4 +113,5 @@ Claude Code working material (plan, skills, and the `design/`, `docs/`, `executi
   measurement runbook) are frozen; variations must reuse them unchanged. Op-log event and field names
   are parsed by `tools/analyze.py`; add fields, never rename them.
 - `os.times()` CPU on Windows advances in ~15.6 ms ticks; CPU rates need intervals of a second or more.
+- LAN scenarios except M6b must be run with `tools/lanrun.py` in every arm; do not mix in hand-started runs (D16).
 - With the REPL on, `peer.py` runs the workload in a thread (D8), so `mark`/`crash` work mid-workload.

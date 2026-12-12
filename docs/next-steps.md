@@ -1,7 +1,8 @@
 # Next steps after the baseline build
 
 The baseline library and its measurement tooling are complete. `baseline-v1` was
-validated on the Mac; the fixes from that check go into **`baseline-v2`**, which every later step uses. What
+validated on the Mac; the fixes from that check are
+in `baseline-v2`. Adding the LAN helper makes **`baseline-v3`**, which every later step uses. What
 remains is running things on the real laptops: confirm the code works on macOS, validate the
 system on the LAN, collect the baseline dataset, and summarize it. This page says what each step
 means, who does it, what it needs, and when it counts as done. Do the steps in order; each one
@@ -13,7 +14,8 @@ depends on the one before.
 |---|---|
 | Library, peer app, tools (Phases 0–5) | Done, reviewed, tests pass on Windows |
 | Measurement tooling (Phase 6 build) | Done, reviewed, tagged `baseline-v1` |
-| Fixes from the Mac check (D13-D15) | Done on the Mac, 142 tests pass; tagged `baseline-v2`; **to do:** run the suite on Windows |
+| Fixes from the Mac check (D13-D15) | Done on the Mac, tagged `baseline-v2` |
+| LAN helper `tools/lanrun.py` (D16) | Built and tested on the Mac; **to do:** run the suite on Windows, then tag `baseline-v3` |
 | Test suite on macOS | Done 2026-12-12: 139 passed, 11 of 11 runs |
 | Mac port-reuse check | Done 2026-12-12: two peers could share a port; fixed (D13) |
 | LAN validation sessions T1–T8 | **Not run yet** |
@@ -31,15 +33,15 @@ Key documents:
 
 ## Step 0: Publish the code (owner: repo owner, ~1 min)
 
-**What it means.** The other laptops get the code and the `baseline-v2` tag from GitHub, so both have
+**What it means.** The other laptops get the code and the `baseline-v3` tag from GitHub, so both have
 to be pushed first.
 
 ```bash
 git push origin main
-git push origin baseline-v2
+git push origin baseline-v3
 ```
 
-**Done when** `git ls-remote --tags origin` lists `baseline-v2`.
+**Done when** `git ls-remote --tags origin` lists `baseline-v3`.
 
 ---
 
@@ -54,7 +56,7 @@ process signals). This step confirms the code works there before anyone relies o
 ```bash
 git clone https://github.com/ConlynPattison/mini-2-cmpe-275.git   # or git pull in an existing clone
 cd mini-2-cmpe-275
-git checkout baseline-v2
+git checkout baseline-v3
 python3.13 -m venv .venv && source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m pytest -q
@@ -68,11 +70,11 @@ which needs approval).
 
 **Result (2026-12-12).** The tests pass. The port check found that the second peer does print `READY`.
 That is fixed (D13), so the second peer now fails with `Failed to bind`. Every laptop runs the suite again
-from `baseline-v2` before Step 2. Details: `.claude/execution/deviations.md`, D13-D15 and section 3.
+from `baseline-v3` before Step 2. Details: `.claude/execution/deviations.md`, D13-D15 and section 3.
 
-**Done when** `pytest` reports all tests passed (142 at `baseline-v2`) and the port-reuse result is
+**Done when** `pytest` reports all tests passed (160 at `baseline-v3`) and the port-reuse result is
 known. **If tests fail:** do not work around them. Send the failing test names and output back for
-a fix; a fix means a new commit and a new tag (`baseline-v2`), and every later step uses that tag.
+a fix; a fix means a new commit and a new tag, and every later step uses that tag.
 
 ---
 
@@ -92,10 +94,11 @@ wired LAN before measuring it. Each session is a pass/fail check of one behavior
 | T7 | A graceful leave mid-workload loses none of its writes |
 | T8 | A 30 s partition heals and converges; overwritten keys counted |
 
-**Needs.** All three laptops on `baseline-v2` with tests passing, fixed IPs, Wi-Fi off, sleep
+**Needs.** All three laptops on `baseline-v3` with tests passing, fixed IPs, Wi-Fi off, sleep
 disabled, firewall rules, and `hosts.txt` / `hosts1.txt` (all in the runbook checklist).
 
-**How.** Follow `docs/lan-runbook.md` exactly. For each session copy `docs/results/TEMPLATE.md` to
+**How.** Follow `docs/lan-runbook.md`. `tools/lanrun.py` runs T1–T7 and writes their results files; run T8 by
+hand. For T8, copy `docs/results/TEMPLATE.md` to
 `docs/results/<YYYY-MM-DD>-T<n>.md`, fill it in, and save every laptop's logs under
 `docs/results/<YYYY-MM-DD>-T<n>/`.
 
@@ -121,12 +124,13 @@ code, so the only difference between the two datasets is the mechanism the varia
 | M5 discovery and join | LAN | V3 baseline, join under writes |
 | M6 crash and partition | LAN | failure detection, partition heal, overwritten keys |
 
-**Needs.** Step 2 passed; every laptop on the same tag (`baseline-v2` unless a fix produced a later
+**Needs.** Step 2 passed; every laptop on the same tag (`baseline-v3` unless a fix produced a later
 one); `hosts-probe.txt` for clock measurements; the one-time logging-cost check on the M4 laptops.
 
 **How.** Follow `docs/measurement-runbook.md`.
 - Single-laptop scenarios are scripted: `python tools/sweep.py --scenario M2|M3L|M4 --repeats 3`.
-- LAN scenarios are run by hand: measure clocks before and after each run with `netcheck.py`,
+- `python tools/lanrun.py run --scenario M1 M3 M5a M5b M6a` runs every LAN scenario except M6b.
+- M6b is run by hand: measure clocks before and after each run with `netcheck.py`,
   collect logs, then `python tools/sweep.py --record ...` on laptop 1 to produce each run's
   `run.json`, `analysis.json` and `logs.zip`.
 

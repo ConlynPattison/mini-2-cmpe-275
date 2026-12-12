@@ -19,7 +19,7 @@ Laptop 1 is the **reference laptop**: cross-host times are converted to its cloc
 
 ## Before the first run
 
-1. **Same tagged code everywhere.** On every laptop: `git fetch --tags && git checkout baseline-v2`,
+1. **Same tagged code everywhere.** On every laptop: `git fetch --tags && git checkout baseline-v3`,
    then `python -m pytest -q` passes. Record `git rev-parse --short HEAD`.
 2. **Probe hosts file.** Create `hosts-probe.txt` (used only for clock measurements):
    ```
@@ -54,7 +54,35 @@ Leave the laptop alone while a sweep runs. If a run fails, rerun just that cell 
 
 ---
 
-## LAN scenarios (three laptops, by hand)
+## LAN scenarios (three laptops)
+
+### Running this with the helper
+
+`tools/lanrun.py` runs M1, M3, M5a, M5b and M6a from laptop 1, so nobody has to start peers or copy
+logs by hand. Do the setup checklist in `docs/lan-runbook.md` first; the helper does not replace it. It also needs
+`hosts-probe.txt` (one line per laptop, port 50059) on every laptop.
+
+1. On **every** laptop, in its own terminal (N = laptop number; the address is laptop 1's):
+   ```bash
+   python tools/lanrun.py agent --laptop N --allow 192.168.1.11
+   ```
+2. On laptop 1, in a second terminal:
+   ```bash
+   python tools/lanrun.py run --check     # prints what is wrong, or "all three laptops are ready"
+   python tools/lanrun.py run --scenario M1 M3 M5a M5b M6a      # all 23 runs, about 1 hour
+   python tools/lanrun.py run --scenario M3 --cell rate10 --repeat 2   # redo one failed run
+   ```
+3. Stop the agents with Ctrl-C when finished. They have no password, so run them only on the offline LAN.
+
+Every run prints `OK` or `FAIL`, with any analysis flags, and is stored in the usual run folder on laptop 1.
+A failed run is kept and the batch goes on; if a laptop stops answering, the batch stops. Leave the laptops
+alone during a batch. Note failures and flags in `SUMMARY.md`.
+
+**Use the helper for these scenarios in the baseline and in every variation.** It stops peers with `quit`
+and starts peers 1–5 together, so do not mix its runs with runs started by hand in one dataset.
+**M6b needs the cable pulled, so run it by hand** in every arm, with the agents stopped, using the steps below.
+
+### By hand (M6b, and reference for the others)
 
 ### Naming
 

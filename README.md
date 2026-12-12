@@ -85,6 +85,7 @@ gone or left), then `CONVERGED` (exit 0) if every reachable peer has the same st
 ## Running across laptops
 
 `docs/lan-runbook.md` covers setup (fixed IPs, firewall, hosts files) and the validation sessions.
+`tools/lanrun.py` runs most LAN sessions and scenarios from one laptop.
 `python tools/netcheck.py --hosts hosts.txt` measures round-trip times and clock offsets to every peer.
 
 ## Measuring

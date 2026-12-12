@@ -146,6 +146,31 @@ clock), `t_mono` (monotonic clock), `replica`, `ev`, and the event's fields. For
 
 ---
 
+## Running this with the helper
+
+`tools/lanrun.py` runs T1–T7 from laptop 1, so nobody has to start peers or copy
+logs by hand. Do the setup checklist above first; the helper does not replace it. It also needs
+`hosts-probe.txt` (one line per laptop, port 50059) on every laptop.
+
+1. On **every** laptop, in its own terminal (N = laptop number; the address is laptop 1's):
+   ```bash
+   python tools/lanrun.py agent --laptop N --allow 192.168.1.11
+   ```
+2. On laptop 1, in a second terminal:
+   ```bash
+   python tools/lanrun.py run --check     # prints what is wrong, or "all three laptops are ready"
+   python tools/lanrun.py run --session T1 T2 T3 T4 T5 T6 T7
+   ```
+3. Stop the agents with Ctrl-C when finished. They have no password, so run them only on the offline LAN.
+
+Each session prints `PASS` or `FAIL` and writes `docs/results/<date>-T<n>.md` and its logs on laptop 1. Add
+your observations to that file. Repeating a session on the same day writes a new `-run2` file; keep both.
+**T8 needs the cable pulled, so run it by hand** as described below, with the agents stopped.
+
+The steps below describe what each session does and how to run it by hand.
+
+---
+
 ## Sessions
 
 ### T1: Connectivity

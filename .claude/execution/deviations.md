@@ -31,6 +31,7 @@ Sections:
 | D13 | 6 | The server sets `grpc.so_reuseport = 0`, so a second peer on a port already in use fails to start. | `mini2/node.py` `SERVER_OPTIONS` | 2026-12-12 |
 | D14 | 6 | The clock-step check (measurement plan §3) ignores a jump that affects a single op-log line. | `tools/analyze.py` `clock_steps` | 2026-12-12 |
 | D15 | 6 | `dirty` in `run.json` counts changed tracked files only, not untracked files. | `tools/sweep.py` `environment` | 2026-12-12 |
+| D16 | 6 | Added `tools/lanrun.py`: runs T1-T7 and M1, M3, M5a, M5b, M6a across the three laptops. Not in either plan. | `tools/lanrun.py`, `tests/test_lanrun.py`, both runbooks | 2026-12-12 |
 
 ### D4: gRPC message size
 
@@ -141,6 +142,20 @@ and returns None on `grpc.RpcError` or the closed-channel `ValueError`.
   and changed no metric outside `clock_health`. Test: `test_one_odd_line_is_not_a_clock_step`.
 - **D15, `dirty`.** See F11. A new, uncommitted source file is not detected; changes to tracked code are.
   Test: `test_dirty_flag_ignores_untracked_files`.
+
+### D16: LAN helper
+
+Design and reasons: `.claude/plan/LAN_HELPER_DESIGN.md`. Every variation reruns the same 23 LAN runs, and
+starting six peers, checking clocks and copying logs by hand takes most of the time and invites mistakes.
+`mini2/`, `peer.py`, `tools/sweep.py` and the scenario parameters are unchanged. What differs from runs
+started by hand:
+- peers run with the REPL on and stop with `quit` (same `node.leave()`), because a script cannot reliably
+  send Ctrl-C to one process on Windows;
+- peers 1-5 start together instead of seconds apart, which affects M5a's discovery times.
+
+The baseline and every variation must therefore use the helper for these scenarios. T8 and M6b need the
+cable pulled and stay by hand. `hosts.example.txt` was reordered to the order both runbooks and the helper
+need (each laptop's first peer, then each laptop's second); it used to list each laptop's two peers together.
 
 ---
 
@@ -374,7 +389,7 @@ not replace T3-T7 on the LAN.
 - ~~macOS test run~~: done 2026-12-12 (section 3, macOS validation).
 - **LAN sessions T1–T8** are run by the team; results go in `docs/results/` for analysis.
 - **Phase 6 collection** (measurement runbook) starts after T1–T8 pass, from the commit tagged
-  `baseline-v2` (`baseline-v1` plus D13-D15).
+  `baseline-v3` (`baseline-v1` plus D13-D16; tag it once the suite passes on Windows).
 - **Push and Sync to dead-but-not-yet-gone peers on Windows (known, unchanged).** Until a crashed
   peer is marked gone (up to `fail_timeout`, 5 s by default), the sync thread may pick it and wait the
   full `SYNC_TIMEOUT` (5 s) on Windows, skipping that many sync rounds; the sender waits up to
