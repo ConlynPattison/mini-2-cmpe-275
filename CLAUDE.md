@@ -1,0 +1,59 @@
+# CLAUDE.md — Mini 2 (peer-to-peer replicated key-value memory)
+
+## What this repo is
+A Python library (`mini2`) in which every process holds a full copy of one shared key-value map.
+Writes apply locally, are pushed to all live peers, and are repaired by periodic full-state sync.
+Conflicts resolve by last-writer-wins on `(Lamport ts, replica id)`. Membership is a gossip
+heartbeat table with a seed list. There is no leader. Consistency is eventual.
+
+**`CLAUDE/plan/IMPLEMENTATION_PLAN.md` is the spec.** Read it before every phase. Build the baseline only:
+no variations, no spreadsheet app.
+
+`CLAUDE/plan/Mini 2 Baseline Design.md` is the design doc behind the plan (the *why*). Do not consult
+or cite it unless something in the plan is truly unclear; where they differ, the plan wins.
+
+## How we work
+- One phase at a time. At the end of a phase, stop and report:
+  - files changed;
+  - tests added;
+  - the `pytest` summary;
+  - deviations;
+  - open questions.
+  Wait for the reviewer before starting the next phase.
+- Follow the plan exactly. If it is wrong or unclear, ask. Log any unavoidable deviation in the plan's §9.
+- Keep it simple:
+  - use only the classes the plan names;
+  - no base classes, factories, registries, config objects, or asyncio;
+  - no features the plan does not list.
+- Tests ship with the code. Never skip or weaken a test to make it pass. Wait with `wait_until`, not `sleep`.
+- Never make an RPC while holding a lock.
+- Code must run on macOS and Windows:
+  - use `pathlib` and `sys.executable`;
+  - no `shell=True`;
+  - pass `encoding="utf-8"` when opening text files.
+- Leave changes uncommitted unless asked.
+- Update this file at the end of each phase.
+
+## Current status
+Phase 0 — not started.
+
+## Commands
+<!-- Fill in during phase 0 and keep current. -->
+- Create venv (macOS): `python3.13 -m venv .venv && source .venv/bin/activate`
+- Create venv (Windows): `py -3.13 -m venv .venv` then `.venv\Scripts\activate`
+- Install: `python -m pip install -r requirements.txt`
+- Regenerate gRPC code after editing the proto: `python tools/gen_proto.py`
+- Run tests: `python -m pytest -q`
+
+## Layout
+See `CLAUDE/plan/IMPLEMENTATION_PLAN.md` §4. Do not add modules without asking.
+The plan and design doc live in `CLAUDE/plan/`, not at the repo root as §4 shows (reviewer decision).
+
+## Approved decisions not yet in code
+- Phase 2: raise gRPC message size limits above the 4 MB default on the server and every channel
+  (full-state `Sync`/`Join` and 500-entry `Push` batches can exceed 4 MB). Logged in the plan's §9.
+
+## Gotchas
+- Keep `replica.proto` inside `mini2/` and compile with `-I.`, so the generated code imports `from mini2 import replica_pb2`.
+- Pin `grpcio` and `grpcio-tools` to the same version.
+<!-- Add platform or library gotchas here as they are found. -->
