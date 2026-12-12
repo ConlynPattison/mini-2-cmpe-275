@@ -1,0 +1,48 @@
+syntax = "proto3";
+package mini2;
+
+service Replica {
+  rpc Push(EntryBatch) returns (Ack);               // after local writes
+  rpc Sync(EntryBatch) returns (EntryBatch);        // anti-entropy: send mine, receive yours
+  rpc Join(JoinRequest) returns (Snapshot);         // full map + member table
+  rpc Heartbeat(MemberTable) returns (MemberTable); // gossip the member table
+  rpc Status(StatusRequest) returns (StatusReply);  // diagnostics only; not part of replication
+}
+
+message Entry {
+  string key = 1;
+  bytes  value = 2;     // empty when deleted
+  bool   deleted = 3;
+  uint64 ts = 4;
+  string replica = 5;
+}
+message EntryBatch { repeated Entry entries = 1; }
+message Ack {}
+
+message Member {
+  string replica_id = 1;
+  string address = 2;   // host:port others dial
+  uint64 heartbeat = 3; // incremented only by this member
+  bool   left = 4;      // graceful departure (kept as a tombstone)
+}
+message MemberTable { repeated Member members = 1; }
+message JoinRequest { Member joiner = 1; }
+message Snapshot { repeated Entry entries = 1; repeated Member members = 2; }
+
+message StatusRequest {}
+message MemberStatus {
+  string replica_id = 1;
+  string address = 2;
+  uint64 heartbeat = 3;
+  string status = 4;    // "self" | "alive" | "gone" | "left"
+}
+message StatusReply {
+  string replica_id = 1;
+  string address = 2;
+  string state_hash = 3;
+  uint64 entry_count = 4;      // including tombstones
+  uint64 tombstone_count = 5;
+  uint64 clock = 6;
+  double wall_time = 7;        // time.time() on the replying peer
+  repeated MemberStatus members = 8;
+}

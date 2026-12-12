@@ -35,12 +35,13 @@ or cite it unless something in the plan is truly unclear; where they differ, the
 - Update this file at the end of each phase.
 
 ## Current status
-Phase 0 — not started.
+Phase 0 (scaffold) — done and reviewed. Phase 1 (store) in progress.
 
 ## Commands
-<!-- Fill in during phase 0 and keep current. -->
 - Create venv (macOS): `python3.13 -m venv .venv && source .venv/bin/activate`
 - Create venv (Windows): `py -3.13 -m venv .venv` then `.venv\Scripts\activate`
+  (PowerShell may need `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once to run `activate`;
+  or skip activation and call `.venv\Scripts\python.exe` directly.)
 - Install: `python -m pip install -r requirements.txt`
 - Regenerate gRPC code after editing the proto: `python tools/gen_proto.py`
 - Run tests: `python -m pytest -q`
@@ -55,5 +56,10 @@ The plan and design doc live in `CLAUDE/plan/`, not at the repo root as §4 show
 
 ## Gotchas
 - Keep `replica.proto` inside `mini2/` and compile with `-I.`, so the generated code imports `from mini2 import replica_pb2`.
-- Pin `grpcio` and `grpcio-tools` to the same version.
-<!-- Add platform or library gotchas here as they are found. -->
+- Pin `grpcio` and `grpcio-tools` to the same version. The generated `replica_pb2_grpc.py` records
+  `GRPC_GENERATED_VERSION` and warns or fails if the installed `grpcio` is older.
+- Pinned: grpcio/grpcio-tools 1.86.0, protobuf 7.37.0, pytest 9.2.0, hypothesis 6.173.2.
+  The cp313 macOS wheels are `macosx_11_0_universal2`, so the Intel Mac needs macOS 11 or later.
+- On the Windows dev laptop, Python 3.13 is installed via Chocolatey (`choco install python313`, admin
+  shell) at `C:\Python313`, matching the other versions; winget installs are blocked by org policy.
+- Always run tests as `python -m pytest` (not bare `pytest`) so the repo root is on `sys.path`.
