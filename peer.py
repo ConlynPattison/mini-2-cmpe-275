@@ -1,8 +1,14 @@
 """Run one mini2 peer: start a Node, optionally run a scripted workload, then serve a REPL (plan §6.5).
 
-Output lines that tests and tools parse are fixed by the plan: exactly one `READY <replica_id>
-<address>` line after start, `WORKLOAD_DONE <n>` after a workload, and `ERR <message>` for a failed
-REPL command. Every line is flushed at once so a parent process reading the pipe sees it.
+Output lines that tests and tools parse are fixed by the plans: exactly one `READY <replica_id>
+<address>` line after start, `WORKLOAD_DONE <n>` after a workload, `LINGER_DONE` after a non-zero
+`--linger`, and `ERR <message>` for a failed REPL command. Every line is flushed at once so a parent
+process reading the pipe sees it.
+
+Measurement support (measurement plan §5): workloads are seedable and paced on a fixed schedule,
+and the workload runner logs `workload` events (start, end with lag, linger_end); an optional reader
+thread issues `get`s; the REPL `mark` and `crash` commands log exact operator events. When the REPL
+is enabled, the workload runs in a background thread so REPL commands work during it.
 
 Examples:
     python peer.py --port 50051
@@ -14,10 +20,11 @@ import json
 import os
 import random
 import sys
+import threading
 import time
 from pathlib import Path
 
-from mini2 import Node
+from mini2 import MAX_VALUE_BYTES, Node
 
 HELP = """commands:
   put <key> <value>     store value (parsed as JSON; stored as a string if that fails)
@@ -31,8 +38,9 @@ HELP = """commands:
   status                print this node's status as JSON
   peers                 print the member table, one row per member
   hash                  print this node's state hash
+  mark <text>           write a `mark` event with this text to the op log
   leave | quit          leave the group gracefully and exit 0
-  crash                 exit at once without leaving (exit code 1)
+  crash                 log a `crash` event, then exit at once without leaving (exit code 1)
   help                  show this help"""
 
 
@@ -43,7 +51,7 @@ def read_hosts(path: str) -> list[str]:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """Parse the command line described in plan §6.5."""
+    """Parse the command line described in plan §6.5 and measurement plan §5.2."""
     p = argparse.ArgumentParser(description="Run one mini2 peer.")
     p.add_argument("--port", type=int, default=50051)
     p.add_argument("--host", default="0.0.0.0", help="interface to bind")
@@ -56,39 +64,103 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--log-dir", default="logs")
     p.add_argument("--drop-push-prob", type=float, default=0.0)
     p.add_argument("--no-repl", action="store_true", help="serve until terminated instead of reading stdin")
-    p.add_argument("--workload", choices=["random", "counter"])
-    p.add_argument("--duration", type=float, default=30.0, help="random workload: seconds")
-    p.add_argument("--rate", type=float, default=20.0, help="operations per second")
-    p.add_argument("--keys", type=int, default=100, help="random workload: key space size")
+    p.add_argument("--workload", choices=["random", "counter", "fill"])
+    p.add_argument("--duration", type=float, default=30.0, help="random workload and reader: seconds")
+    p.add_argument("--rate", type=float, default=20.0, help="operations (bursts) per second")
+    p.add_argument("--keys", type=int, default=100, help="key space size (keys k/0 .. k/<keys-1>)")
     p.add_argument("--count", type=int, default=1000, help="counter workload: increments")
     p.add_argument("--counter-name", default="c")
     p.add_argument("--exit-after-workload", action="store_true", help="leave and exit 0 after the workload")
-    return p.parse_args(argv)
+    p.add_argument("--seed", type=int, help="seed for the workload and reader random choices")
+    p.add_argument("--value-size", type=int, help="random/fill: write strings of exactly this encoded size")
+    p.add_argument("--burst", type=int, default=1, help="writes per scheduled operation")
+    p.add_argument("--delete-frac", type=float, default=0.0, help="random: fraction of writes that delete")
+    p.add_argument("--read-rate", type=float, default=0.0, help="reader thread: gets per second")
+    p.add_argument("--linger", type=float, default=0.0, help="seconds to keep serving after the workload")
+    p.add_argument("--stats-interval", type=float, default=1.0, help="seconds between stats events; 0 = off")
+    p.add_argument("--run-label", help="label recorded in the start event")
+    args = p.parse_args(argv)
+    if args.value_size is not None and not 3 <= args.value_size <= MAX_VALUE_BYTES:
+        p.error(f"--value-size must be between 3 and {MAX_VALUE_BYTES}")
+    if args.burst < 1:
+        p.error("--burst must be at least 1")
+    if args.workload == "random" and args.burst > args.keys:
+        p.error("--burst cannot exceed --keys (a burst writes distinct keys)")
+    if not 0.0 <= args.delete_frac <= 1.0:
+        p.error("--delete-frac must be between 0 and 1")
+    if args.rate <= 0 or args.read_rate < 0:
+        p.error("--rate must be positive and --read-rate non-negative")
+    return args
 
 
-def run_workload(node: Node, args: argparse.Namespace) -> int:
-    """Run the chosen workload at args.rate operations per second; return the number of operations.
+def make_value(index: int, size: int) -> str:
+    """Return an ASCII string whose JSON encoding is exactly size bytes (two quotes plus size - 2 chars)."""
+    return (f"{index}:" + "x" * size)[: size - 2]
 
-    Operations are paced against a fixed schedule (start + i / rate), so a slow operation does not
-    lower the average rate.
+
+def run_workload(node: Node, args: argparse.Namespace, rng: random.Random) -> int:
+    """Run the chosen workload and return the number of writes issued (puts + deletes + increments).
+
+    Pacing follows a fixed schedule (measurement plan §3): operation i is due at start + i / rate.
+    A writer that falls behind issues late operations at once and skips none; the largest lag is
+    logged in the `workload` end event. Each operation issues `--burst` writes.
     """
+    common = {"kind": args.workload, "requested_rate": args.rate, "burst": args.burst}
+    node.log_event("workload", stage="start", **common)
     interval = 1.0 / args.rate
     started = time.monotonic()
-    done = 0
+    ops = writes = next_key = 0
+    max_lag = 0.0
     while True:
+        if args.workload == "random" and time.monotonic() - started >= args.duration:
+            break
+        if args.workload == "counter" and writes >= args.count:
+            break
+        if args.workload == "fill" and next_key >= args.keys:
+            break
+        max_lag = max(max_lag, time.monotonic() - (started + ops * interval))
         if args.workload == "random":
-            if time.monotonic() - started >= args.duration:
-                break
-            node.put(f"k/{random.randrange(args.keys)}", random.randrange(1_000_000))
+            for k in rng.sample(range(args.keys), args.burst):
+                if rng.random() < args.delete_frac:
+                    node.delete(f"k/{k}")
+                else:
+                    node.put(f"k/{k}", make_value(writes, args.value_size) if args.value_size
+                             else rng.randrange(1_000_000))
+                writes += 1
+        elif args.workload == "fill":
+            for k in range(next_key, min(next_key + args.burst, args.keys)):
+                value = make_value(k, args.value_size) if args.value_size else rng.randrange(1_000_000)
+                node.put(f"k/{k}", value)
+                writes += 1
+            next_key += args.burst
         else:
-            if done >= args.count:
-                break
-            node.incr(args.counter_name)
+            for _ in range(min(args.burst, args.count - writes)):
+                node.incr(args.counter_name)
+                writes += 1
+        ops += 1
+        delay = started + ops * interval - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+    node.log_event("workload", stage="end", n=writes, max_lag_ms=round(max_lag * 1000, 3), **common)
+    return writes
+
+
+def read_loop(node: Node, args: argparse.Namespace, rng: random.Random, stop: threading.Event,
+              limit: float | None) -> None:
+    """Issue gets on random keys at --read-rate until stop is set or limit seconds have passed.
+
+    Each get is logged by the Node with the version it returned, which is what stale-read analysis
+    needs. Pacing follows the same fixed schedule as the workload.
+    """
+    interval = 1.0 / args.read_rate
+    started = time.monotonic()
+    done = 0
+    while not stop.is_set() and (limit is None or time.monotonic() - started < limit):
+        node.get(f"k/{rng.randrange(args.keys)}")
         done += 1
         delay = started + done * interval - time.monotonic()
         if delay > 0:
-            time.sleep(delay)
-    return done
+            stop.wait(delay)
 
 
 def parse_value(text: str):
@@ -145,11 +217,17 @@ def run_command(node: Node, line: str) -> bool:
             print(f"{m['replica_id']} {m['status']} {m['address']} hb={m['heartbeat']}")
     elif cmd == "hash":
         print(node.status()["state_hash"])
+    elif cmd == "mark":
+        need(1)
+        node.log_event("mark", text=line.split(maxsplit=1)[1])  # the rest of the line, spaces kept
+        print("OK")
     elif cmd in ("leave", "quit"):
         node.leave()
         print("BYE")
         return False
     elif cmd == "crash":
+        # The op log is line-buffered, so the crash line reaches the OS before the process dies.
+        node.log_event("crash")
         os._exit(1)  # no leave, no cleanup: peers must detect the failure themselves
     elif cmd == "help":
         print(HELP)
@@ -159,7 +237,7 @@ def run_command(node: Node, line: str) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Start the peer, run the workload and REPL as requested, and return the exit code."""
+    """Start the peer, run the workload, reader and REPL as requested, and return the exit code."""
     # Pipes default to the locale encoding on Windows; force UTF-8 so parents parse the same bytes
     # on every OS, and line buffering so each line is visible as soon as it is printed.
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
@@ -171,16 +249,48 @@ def main(argv: list[str] | None = None) -> int:
 
     node = Node(port=args.port, host=args.host, advertise=args.advertise, seeds=seeds,
                 sync_interval=args.sync_interval, heartbeat_interval=args.heartbeat_interval,
-                fail_timeout=args.fail_timeout, log_dir=args.log_dir, drop_push_prob=args.drop_push_prob)
+                fail_timeout=args.fail_timeout, log_dir=args.log_dir, drop_push_prob=args.drop_push_prob,
+                stats_interval=args.stats_interval, run_label=args.run_label)
     node.start()
     print(f"READY {node.replica_id} {node.address}")
 
+    # Separate generators so adding reads does not change the workload's key sequence for a seed.
+    workload_rng = random.Random(args.seed)
+    reader_rng = random.Random(f"reader-{args.seed}") if args.seed is not None else random.Random()
+    reader_stop = threading.Event()
+    if args.read_rate > 0:
+        # With a workload, reads last for the workload plus linger; alone, for duration plus linger.
+        limit = None if args.workload else args.duration + args.linger
+        threading.Thread(target=read_loop, args=(node, args, reader_rng, reader_stop, limit),
+                         name="reader", daemon=True).start()
+
+    def workload_then_linger() -> None:
+        try:
+            print(f"WORKLOAD_DONE {run_workload(node, args, workload_rng)}")
+            common = {"kind": args.workload, "requested_rate": args.rate, "burst": args.burst}
+            if args.linger > 0:
+                time.sleep(args.linger)
+                node.log_event("workload", stage="linger_end", **common)
+                print("LINGER_DONE")
+            else:
+                node.log_event("workload", stage="linger_end", **common)
+        except RuntimeError:
+            pass  # the REPL ran `leave`/`quit` mid-workload: writes are refused, so stop quietly
+        finally:
+            reader_stop.set()
+
     try:
-        if args.workload:
-            print(f"WORKLOAD_DONE {run_workload(node, args)}")
+        workload_thread = None
+        if args.workload and (args.no_repl or args.exit_after_workload):
+            workload_then_linger()
             if args.exit_after_workload:
                 node.leave()
                 return 0
+        elif args.workload:
+            # With a REPL, the workload runs alongside it, so operators can type `mark` or `crash`
+            # mid-workload and get exact event times (measurement plan §7, M6).
+            workload_thread = threading.Thread(target=workload_then_linger, name="workload", daemon=True)
+            workload_thread.start()
 
         if args.no_repl:
             # Serve until terminated. A sleep loop, not Event.wait(): on Windows, Ctrl-C cannot
@@ -194,11 +304,17 @@ def main(argv: list[str] | None = None) -> int:
                     return 0
             except (ValueError, TypeError, RuntimeError) as exc:
                 print(f"ERR {exc}")
+        if workload_thread is not None:
+            # stdin closed early: let the workload finish first, as when it ran before the REPL.
+            while workload_thread.is_alive():
+                workload_thread.join(timeout=1.0)
         node.leave()  # stdin closed: treat like quit
         return 0
     except KeyboardInterrupt:
         node.leave()
         return 0
+    finally:
+        reader_stop.set()
 
 
 if __name__ == "__main__":

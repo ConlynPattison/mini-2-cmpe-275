@@ -1,0 +1,144 @@
+# Measurement runbook (Phase 6 baseline dataset)
+
+This runbook collects the baseline dataset defined in `.claude/plan/MEASUREMENT_PLAN.md`: scenarios
+M1–M6, each repeated, with every run stored under `docs/results/measure/`. Each variation later
+reruns these exact scenarios, so **do not change any parameter below** once collection starts.
+
+Start only after LAN sessions T1–T8 (`docs/lan-runbook.md`) have passed and been recorded. Laptops,
+IPs, firewall rules, hosts files, Wi-Fi and sleep settings are the same as in that runbook:
+
+| Laptop | OS | LAN IP (example) | Peers |
+|---|---|---|---|
+| 1 | macOS (Intel) | 192.168.1.11 | :50051, :50052 (and probe :50059) |
+| 2 | Windows | 192.168.1.12 | :50051, :50052 (and probe :50059) |
+| 3 | Windows | 192.168.1.13 | :50051, :50052 (and probe :50059) |
+
+Laptop 1 is the **reference laptop**: cross-host times are converted to its clock.
+
+---
+
+## Before the first run
+
+1. **Same tagged code everywhere.** On every laptop: `git fetch --tags && git checkout baseline-v1`,
+   then `python -m pytest -q` passes. Record `git rev-parse --short HEAD`.
+2. **Probe hosts file.** Create `hosts-probe.txt` (used only for clock measurements):
+   ```
+   192.168.1.11:50059
+   192.168.1.12:50059
+   192.168.1.13:50059
+   ```
+3. **Logging cost check** (once on each laptop used for M4, laptop 1 and laptop 2). Run, then delete
+   `bench.jsonl`:
+   ```bash
+   python -m timeit -s "from mini2.oplog import OpLog; l = OpLog('bench.jsonl', 'x')" "l.write('put', key='k/1', ts=1, writer='x', bytes=100)"
+   ```
+   Save the printed line as `docs/results/measure/logging-cost-laptop<N>.txt`.
+4. Close other applications, keep the laptops on power, and keep `caffeinate -dims` running on the Mac.
+
+---
+
+## Local scenarios (one laptop, scripted)
+
+`tools/sweep.py` runs these end to end: it starts the peers, waits, checks convergence, stops them
+gracefully, and stores each run (`run.json`, `analysis.json`, `logs.zip`). It prints one `OK` or
+`FAIL` line per run; a failed run is recorded and the sweep continues.
+
+| Scenario | Laptop | Command | Runs | Time |
+|---|---|---|---|---|
+| M2 map size vs sync cost | laptop 2 | `python tools/sweep.py --scenario M2 --repeats 3` | 9 | ~25 min |
+| M3L contention (local) | laptop 2 | `python tools/sweep.py --scenario M3L --repeats 3` | 9 | ~40 min |
+| M4 on-host transport sweep | laptop 1 **and** laptop 2 | `python tools/sweep.py --scenario M4 --repeats 3` | 45 each | ~25 min each |
+
+Leave the laptop alone while a sweep runs. If a run fails, rerun just that cell afterwards with
+`--cell <name> --repeats 1` (the name is in the FAIL line) and note it in `SUMMARY.md`.
+
+---
+
+## LAN scenarios (three laptops, by hand)
+
+### Naming
+
+- **Peer index** follows `hosts.txt` order: laptop 1 :50051 = 0, laptop 2 :50051 = 1,
+  laptop 3 :50051 = 2, laptop 1 :50052 = 3, laptop 2 :50052 = 4, laptop 3 :50052 = 5.
+- **Seed** = repeat × 100 + peer index (repeat 2, peer 4 → `--seed 204`).
+- **Label** = scenario, cell if any, repeat: `M1-r1`, `M3-rate10-r2`, `M6b-r3`. It goes in
+  `--run-label` and in `--log-dir logs/<label>`. M5 and M6 labels make analysis use the whole log.
+- **Run folder** (create on laptop 1):
+  `docs/results/measure/<scenario>/baseline/<YYYYMMDD-HHMM>-<label>/`.
+
+### Peer command
+
+```bash
+python peer.py --port <port> --advertise <this IP>:<port> --seeds-file hosts.txt --log-dir logs/<label> --seed <seed> --run-label <label> <scenario flags>
+```
+
+Start laptop 1's `:50051` first, wait for `READY`, then the other five within a few seconds.
+
+### Every LAN run, step by step
+
+1. **Environment.** On each laptop: `python tools/sweep.py --env env-laptop<N>.json`, and copy the
+   file into the run folder's `env/`.
+2. **Clocks before.** Start a probe peer on each laptop:
+   `python peer.py --port 50059 --advertise <this IP>:50059 --seeds-file hosts-probe.txt --log-dir logs/probe --no-repl`.
+   When all three are up, on **each** laptop run `python tools/netcheck.py --hosts hosts-probe.txt --samples 20`
+   and copy `logs/offsets-<hostname>.json` into the run folder's `offsets/before/`.
+   Stop the probe peers (Ctrl-C).
+3. **Run** the scenario (below).
+4. **Clocks after.** Repeat step 2, copying the files into `offsets/after/` this time.
+5. **Logs.** Copy each laptop's `logs/<label>/` folder into the run folder's `logs/laptop<N>/`.
+6. **Record.** On laptop 1:
+   ```bash
+   python tools/sweep.py --record <scenario> --repeat <k> --run-dir <run folder> --ref-ip 192.168.1.11 [--record-cell rate10]
+   ```
+   This writes `run.json` and `analysis.json` and replaces `logs/` with `logs.zip`. Check that its
+   summary shows `time base: corrected` and no `offset_inconsistent` or `clock_step` flags; if it
+   does, note them in `SUMMARY.md` (do not rerun silently).
+
+### M1: steady state (3 repeats)
+
+All six peers: `--no-repl --workload random --rate 20 --value-size 100 --keys 1000 --read-rate 20 --duration 60 --linger 30`.
+Wait for `LINGER_DONE` on all six, then `python tools/status.py --hosts hosts.txt --wait 15`
+(expect `CONVERGED`), then Ctrl-C every peer.
+
+### M3: contention (3 cells × 3 repeats)
+
+For rate R in 2, 10, 50 (cells `rate2`, `rate10`, `rate50`), all six peers:
+`--no-repl --workload random --keys 10 --rate R --value-size 100 --duration 60 --linger 15`.
+Then as M1. Record with `--record-cell rateR`.
+
+### M5a: discovery (5 repeats)
+
+All six peers with no workload: `--no-repl`. Start them in the usual order. When
+`python tools/status.py --hosts hosts.txt --wait 15` shows `CONVERGED` with `alive=5` on every row,
+wait 10 s more, then Ctrl-C every peer.
+
+### M5b: join under writes (3 repeats)
+
+Five peers (all except laptop 3 `:50052`) run M1's flags. About 20 s after the first `READY`, start
+laptop 3 `:50052` with no workload (`--no-repl`). Wait for `LINGER_DONE` on the five writers, then
+status as M1, then Ctrl-C every peer.
+
+### M6a: crash (3 repeats)
+
+All six peers **with the REPL** (no `--no-repl`):
+`--workload random --rate 10 --value-size 100 --keys 1000 --duration 90 --linger 30`.
+About 20 s in, type `crash` in laptop 2 `:50052`'s terminal (it exits at once and logs the exact
+crash time). Wait for `LINGER_DONE` on the other five, run status (the crashed address shows
+`UNREACHABLE`), then type `quit` in each remaining peer.
+
+### M6b: partition (3 repeats)
+
+All six peers with the REPL and M6a's flags. About 20 s in, at the moment laptop 1's Ethernet cable
+is pulled, type `mark unplug` in laptop 1 `:50051` **and** in laptop 2 `:50051`. After 30 s, at the
+moment the cable goes back in, type `mark replug` in both. Wait for `LINGER_DONE` on all six, run
+`python tools/status.py --hosts hosts.txt --wait 30`, then type `quit` in each peer.
+
+---
+
+## After collection
+
+Commit the run folders (each holds `run.json`, `analysis.json`, `logs.zip`, and for LAN runs `env/`
+and `offsets/`). Check the total size of `docs/results/measure/` after the first pass and report it.
+Claude Code then writes `docs/results/measure/SUMMARY.md`: for every scenario and cell, the median
+and min–max range across repeats of each headline metric, the logging-cost results, and every
+analysis flag raised.

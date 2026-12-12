@@ -182,6 +182,11 @@ class Store:
             h.update(json.dumps(row, separators=(",", ":"), ensure_ascii=True).encode("ascii") + b"\n")
         return h.hexdigest()
 
+    def value_bytes(self) -> int:
+        """Return the total length of all live stored values (tombstones count 0), for measurement."""
+        with self._lock:
+            return sum(len(e.value) for e in self._entries.values() if e.value is not None)
+
     def counts(self) -> tuple[int, int]:
         """Return (entries including tombstones, tombstones)."""
         with self._lock:

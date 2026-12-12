@@ -6,8 +6,9 @@ Writes apply locally, are pushed to all live peers, and are repaired by periodic
 Conflicts resolve by last-writer-wins on `(Lamport ts, replica id)`. Membership is a gossip
 heartbeat table with a seed list. There is no leader. Consistency is eventual.
 
-**`.claude/plan/IMPLEMENTATION_PLAN.md` is the spec.** Read it before every phase. Build the baseline only:
-no variations, no spreadsheet app.
+**`.claude/plan/IMPLEMENTATION_PLAN.md` is the spec** for Phases 0–5, and
+**`.claude/plan/MEASUREMENT_PLAN.md`** for Phase 6. Read the relevant one before every phase. Build the
+baseline only: no variations, no spreadsheet app.
 
 `.claude/plan/Mini 2 Baseline Design.md` is the design doc behind the plan (the *why*). Do not consult
 or cite it unless something in the plan is truly unclear; where they differ, the plan wins.
@@ -48,6 +49,11 @@ Phase 4 (peer app, tools, e2e) — done and reviewed (launch.py Ctrl-C checked b
 Phase 5 (LAN validation) — tools and docs done and reviewed: `tools/netcheck.py`,
 `docs/lan-runbook.md`, `docs/results/TEMPLATE.md`; 113 tests pass (about 30 s). Sessions T1–T8 are
 run by the team on the three laptops; results go in `docs/results/` and come back for analysis.
+Phase 6 (measurement) — build done and reviewed; tagged `baseline-v1`: op-log byte fields and `stats` events, new
+`peer.py` flags and REPL `mark`/`crash`, `tools/analyze.py`, `tools/sweep.py`,
+`docs/measurement-runbook.md`, `docs/results/measure/README.md`, `tests/test_measure.py`,
+`tests/test_analyze.py`; 139 tests pass (about 42 s). Deviations D8–D12 approved. Collection
+starts after T1–T8 pass, from the commit tagged `baseline-v1`.
 macOS test runs are deferred until all phases are done (reviewer decision).
 
 Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;
@@ -64,6 +70,8 @@ add to it whenever the implementation departs from or interprets the plan (and l
 - One peer with a REPL: `python peer.py --port 50051` (`help` lists commands)
 - Several local peers: `python tools/launch.py --count 4 [-- <peer.py args>]`
 - Convergence check: `python tools/status.py ADDR... [--wait 10]` or `--hosts hosts.txt`
+- Local measurement sweep: `python tools/sweep.py --scenario M2|M3L|M4 [--repeats 3] [--cell NAME]`
+- Analyze one run's logs: `python tools/analyze.py <logs dir or logs.zip> [--offsets-before D --offsets-after D --ref-ip IP]`
 
 ## Layout
 See `.claude/plan/IMPLEMENTATION_PLAN.md` §4. Do not add modules without asking.
@@ -92,3 +100,8 @@ Claude Code working material (plan, skills, and the `design/`, `docs/`, `executi
   before joining threads so in-flight calls are cancelled instead of outliving the join (D7).
 - Live tests bind to `127.0.0.1` (via `tests/helpers.py`) to avoid firewall prompts. To check a
   live test for flakiness, run it 10 times in a loop; a single pass proves little.
+- Measurement: once collection starts, scenario parameters (`tools/sweep.py` SCENARIOS and the
+  measurement runbook) are frozen; variations must reuse them unchanged. Op-log event and field names
+  are parsed by `tools/analyze.py`; add fields, never rename them.
+- `os.times()` CPU on Windows advances in ~15.6 ms ticks; CPU rates need intervals of a second or more.
+- With the REPL on, `peer.py` runs the workload in a thread (D8), so `mark`/`crash` work mid-workload.

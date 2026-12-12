@@ -6,7 +6,8 @@ of the call. The offset of the minimum-RTT sample is reported, because the short
 bounds the error best (at most half that RTT). A positive offset means the remote clock is ahead.
 
 Results print as a table and are written to `logs/offsets-<this hostname>.json` (relative to the
-current directory), so op-log `t_wall` values from different laptops can be corrected for skew.
+current directory), so op-log `t_wall` values from different laptops can be corrected for skew. The
+file also lists `local_ips`: the addresses in the hosts file that belong to this machine.
 
 Example:
     python tools/netcheck.py --hosts hosts.txt --samples 20
@@ -32,6 +33,23 @@ def read_hosts(path: str) -> list[str]:
     """Return the host:port lines of a hosts file, skipping blank lines and # comments."""
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
+
+
+def local_ips(addresses: list[str]) -> list[str]:
+    """Return the IPs among addresses that belong to this machine.
+
+    Binding a socket to an IP succeeds only if the IP is assigned to a local interface, which works
+    the same on macOS and Windows. analyze.py uses this to find the reference laptop's own file.
+    """
+    found = set()
+    for ip in {a.rsplit(":", 1)[0] for a in addresses}:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.bind((ip, 0))
+            found.add(ip)
+        except OSError:
+            pass
+    return sorted(found)
 
 
 def measure(address: str, samples: int) -> dict:
@@ -78,10 +96,12 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     host = socket.gethostname()
-    report = {"host": host, "measured_at": time.time(), "samples_requested": args.samples, "peers": {}}
+    addresses = read_hosts(args.hosts)
+    report = {"host": host, "local_ips": local_ips(addresses), "measured_at": time.time(),
+              "samples_requested": args.samples, "peers": {}}
     print(f"from {host}, {args.samples} samples per peer")
     print(f"{'address':<21}  {'replica':<8}  {'rtt min':>9}  {'rtt median':>10}  {'offset':>10}  {'+/-':>7}")
-    for address in read_hosts(args.hosts):
+    for address in addresses:
         result = measure(address, args.samples)
         report["peers"][address] = result
         if result["reachable"]:

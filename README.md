@@ -86,3 +86,9 @@ gone or left), then `CONVERGED` (exit 0) if every reachable peer has the same st
 
 `docs/lan-runbook.md` covers setup (fixed IPs, firewall, hosts files) and the validation sessions.
 `python tools/netcheck.py --hosts hosts.txt` measures round-trip times and clock offsets to every peer.
+
+## Measuring
+
+`docs/measurement-runbook.md` collects the baseline dataset (scenarios M1–M6). `tools/sweep.py`
+runs the single-laptop scenarios and `tools/analyze.py` turns op logs into metrics; results live in
+`docs/results/measure/`.

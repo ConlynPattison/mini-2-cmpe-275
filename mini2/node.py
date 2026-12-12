@@ -16,6 +16,7 @@ are caught and ignored; the next heartbeat or sync retries, so an unreachable pe
 local work or corrupts data.
 """
 import json
+import os
 import queue
 import random
 import threading
@@ -128,11 +129,15 @@ class Node:
         log_dir: Directory for the op log `<replica_id>.jsonl`; None disables logging.
         drop_push_prob: Probability of skipping each push to each peer, to simulate lost pushes in
             tests and discovery runs. Sync still repairs what was skipped.
+        stats_interval: Seconds between `stats` op-log events (CPU, map size, outbox, membership
+            counts) for offline measurement; 0 disables the stats thread (measurement plan §5.1).
+        run_label: Free-form label recorded in the `start` event, so analysis can tell runs apart.
     """
 
     def __init__(self, port: int = 0, host: str = "0.0.0.0", advertise: str | None = None,
                  seeds: list[str] = (), sync_interval: float = 2.0, heartbeat_interval: float = 1.0,
-                 fail_timeout: float = 5.0, log_dir: str | None = None, drop_push_prob: float = 0.0):
+                 fail_timeout: float = 5.0, log_dir: str | None = None, drop_push_prob: float = 0.0,
+                 stats_interval: float = 0.0, run_label: str | None = None):
         self.replica_id = uuid.uuid4().hex  # fresh every process start, never reused
         self.address: str | None = advertise  # final value set by start() once the port is bound
         self._port = port
@@ -143,6 +148,8 @@ class Node:
         self._fail_timeout = fail_timeout
         self._log_dir = log_dir
         self._drop_push_prob = drop_push_prob
+        self._stats_interval = stats_interval
+        self._run_label = run_label
 
         # Guards _channels and the lifecycle flags. Local writes also hold it from the _leaving check
         # through the enqueue, so once leave() sets _leaving no write can slip in behind its flush.
@@ -186,13 +193,16 @@ class Node:
         self._membership = Membership(self.replica_id, self.address, self._fail_timeout)
         if self._log_dir is not None:
             self._oplog = OpLog(str(Path(self._log_dir) / f"{self.replica_id}.jsonl"), self.replica_id)
-        self._oplog.write("start", address=self.address, seeds=self._seeds)
+        self._oplog.write("start", address=self.address, seeds=self._seeds, label=self._run_label)
         server.start()
 
         self._join_via_seeds(JOIN_TIMEOUT)
 
-        for name, target in (("sender", self._sender_loop), ("sync", self._sync_loop),
-                             ("heartbeat", self._heartbeat_loop)):
+        loops = [("sender", self._sender_loop), ("sync", self._sync_loop),
+                 ("heartbeat", self._heartbeat_loop)]
+        if self._stats_interval > 0:
+            loops.append(("stats", self._stats_loop))
+        for name, target in loops:
             thread = threading.Thread(target=target, name=f"{name}-{self.replica_id[:8]}", daemon=True)
             self._threads.append(thread)
             thread.start()
@@ -350,6 +360,15 @@ class Node:
 
     # --- diagnostics --------------------------------------------------------------------------
 
+    def log_event(self, ev: str, **fields) -> None:
+        """Append an application event to this node's op log (no-op when logging is disabled).
+
+        Lets the embedding application record events the library cannot see, such as workload
+        stages, operator marks and crashes (measurement plan §5.1). Event names used by the
+        library itself (§6.3 of the implementation plan) must not be reused for other meanings.
+        """
+        self._oplog.write(ev, **fields)
+
     def status(self) -> dict:
         """Return this node's local state with the same fields as StatusReply, as plain Python types.
 
@@ -409,12 +428,12 @@ class Node:
             request = pb.JoinRequest(joiner=member_to_pb(self._self_row()))
             snapshot = self._call(seed, "Join", request, timeout)
             if snapshot is None:
-                self._oplog.write("join", via=seed, ok=False, entries=0, members=0)
+                self._oplog.write("join", via=seed, ok=False, entries=0, members=0, bytes=0)
                 continue
             self._merge_entries(entries_from_pb(snapshot.entries), source="join")
             self._membership.merge([member_from_pb(m) for m in snapshot.members])
             self._oplog.write("join", via=seed, ok=True, entries=len(snapshot.entries),
-                              members=len(snapshot.members))
+                              members=len(snapshot.members), bytes=snapshot.ByteSize())
             return True
         return False
 
@@ -440,15 +459,16 @@ class Node:
         ignored: the periodic sync delivers anything a push missed.
         """
         batch = pb.EntryBatch(entries=[entry_to_pb(k, e) for k, e in items])
+        size = batch.ByteSize()  # once per batch; logged for measurement (measurement plan §5.1)
         for peer in self._membership.alive_peers():
             if random.random() < self._drop_push_prob:
                 self._oplog.write("push_send", peer=peer.replica_id, entries=len(items), ok=False,
-                                  dropped=True, ms=0.0)
+                                  dropped=True, ms=0.0, bytes=0)
                 continue
             started = time.monotonic()
             ok = self._call(peer.address, "Push", batch, PUSH_TIMEOUT) is not None
             self._oplog.write("push_send", peer=peer.replica_id, entries=len(items), ok=ok, dropped=False,
-                              ms=round((time.monotonic() - started) * 1000, 3))
+                              ms=round((time.monotonic() - started) * 1000, 3), bytes=size)
 
     def _sync_with(self, peer: Member) -> bool:
         """Run one anti-entropy round: send our full map to peer, merge the full map it returns.
@@ -460,13 +480,15 @@ class Node:
         request = pb.EntryBatch(entries=[entry_to_pb(k, e) for k, e in snapshot.items()])
         started = time.monotonic()
         reply = self._call(peer.address, "Sync", request, SYNC_TIMEOUT)
+        ms = round((time.monotonic() - started) * 1000, 3)
         if reply is None:
             self._oplog.write("sync", peer=peer.replica_id, sent=len(snapshot), received=0, applied=0,
-                              ok=False, ms=round((time.monotonic() - started) * 1000, 3))
+                              ok=False, ms=ms, sent_bytes=request.ByteSize(), received_bytes=0)
             return False
         applied = self._merge_entries(entries_from_pb(reply.entries), source="sync")
         self._oplog.write("sync", peer=peer.replica_id, sent=len(snapshot), received=len(reply.entries),
-                          applied=len(applied), ok=True, ms=round((time.monotonic() - started) * 1000, 3))
+                          applied=len(applied), ok=True, ms=ms, sent_bytes=request.ByteSize(),
+                          received_bytes=reply.ByteSize())
         return True
 
     # --- background threads -------------------------------------------------------------------
@@ -499,6 +521,22 @@ class Node:
             alive = self._membership.alive_peers()
             if alive:
                 self._sync_with(random.choice(alive))
+
+    def _stats_loop(self) -> None:
+        """Every stats interval, log a `stats` event for offline measurement (measurement plan §5.1).
+
+        Purely observational: reads counters under each component's own lock, makes no RPCs, and
+        holds no lock while logging. CPU times are cumulative for the whole process.
+        """
+        while not self._stop_event.wait(self._stats_interval):
+            times = os.times()
+            entries, tombstones = self._store.counts()
+            statuses = list(self._membership.statuses().values())
+            self._oplog.write("stats", cpu_user=times.user, cpu_sys=times.system, entries=entries,
+                              tombstones=tombstones, value_bytes=self._store.value_bytes(),
+                              clock=self._store.clock, outbox=self._outbox.qsize(),
+                              alive=statuses.count("alive"), gone=statuses.count("gone"),
+                              left=statuses.count("left"))
 
     def _heartbeat_loop(self) -> None:
         """Every heartbeat interval: tick, gossip, occasionally probe and fall back, log changes.

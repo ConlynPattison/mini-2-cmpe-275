@@ -209,6 +209,7 @@ def test_netcheck_reports_rtt_and_offsets(tmp_path, peers):
     reports = list((tmp_path / "logs").glob("offsets-*.json"))
     assert len(reports) == 1
     report = json.loads(reports[0].read_text(encoding="utf-8"))
+    assert report["local_ips"] == ["127.0.0.1"]  # every address in the hosts file is on this machine
     assert report["peers"][dead] == {"reachable": False}
     for peer in peers:
         r = report["peers"][peer["address"]]

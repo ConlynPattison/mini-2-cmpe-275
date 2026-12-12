@@ -23,6 +23,11 @@ Sections:
 | D5 | 2 | Heartbeat and probe RPC timeout is `min(HEARTBEAT_TIMEOUT, heartbeat_interval)` instead of a flat `HEARTBEAT_TIMEOUT`. | `mini2/node.py` `Node._send_heartbeat` | 2026-12-12 (Decision 1, option A) |
 | D6 | 2 | Channels cap gRPC reconnect backoff at 5000 ms (`grpc.max_reconnect_backoff_ms`). | `mini2/node.py` `CHANNEL_OPTIONS` | 2026-12-12 (Decision 2) |
 | D7 | 3 | `stop()` closes channels *before* joining threads (§6.4 closes them last), and no new RPC starts once stop has begun. | `mini2/node.py` `Node.stop`, `Node._call` | 2026-12-12 |
+| D8 | 6 | With the REPL enabled (and no `--exit-after-workload`), the workload runs in a background thread so REPL commands work during it. | `peer.py` `main` | 2026-12-12 |
+| D9 | 6 | `Node.log_event(ev, **fields)`: public method so `peer.py` can write `workload`, `mark` and `crash` events. | `mini2/node.py` | 2026-12-12 |
+| D10 | 6 | `netcheck.py` offset files gain `local_ips` (the hosts-file IPs on the measuring machine). | `tools/netcheck.py` | 2026-12-12 |
+| D11 | 6 | Run folder names include the cell (local: `<YYYYMMDD-HHMMSS>-<cell>-r<k>`; LAN: `<YYYYMMDD-HHMM>-<label>`), not the plan's `<YYYYMMDD-HHMM>-r<k>`. | `tools/sweep.py`, `docs/measurement-runbook.md` | 2026-12-12 |
+| D12 | 6 | Extra tool options: `sweep.py --env`, `--record`, `--cell` and a test-only `SMOKE` scenario; `analyze.py --whole-log`. | `tools/sweep.py`, `tools/analyze.py` | 2026-12-12 |
 
 ### D4: gRPC message size
 
@@ -95,6 +100,30 @@ and logs `stop`. All outgoing RPCs go through `Node._call`, which makes no call 
 and returns None on `grpc.RpcError` or the closed-channel `ValueError`.
 
 **Effect.** Same observable stop semantics (abrupt, no leave announcement); stop is just prompt.
+
+### D8–D12: Phase 6 build (measurement plan)
+
+- **D8, concurrent REPL.** The measurement plan's M6 methods have operators type `crash` and
+  `mark unplug` mid-workload, but `peer.py` only read stdin after the workload and linger, so those
+  commands would have run minutes late. Now, when the REPL is on and `--exit-after-workload` is off,
+  the workload (and linger) run in a thread. If stdin closes, the peer waits for the workload to
+  finish before leaving (the old behavior); a `quit` mid-workload stops the workload quietly.
+  `--no-repl` and `--exit-after-workload` runs are unchanged. Test:
+  `test_repl_commands_work_during_a_workload`.
+- **D9, `Node.log_event`.** §5.1 has `peer.py` write `workload`, `mark` and `crash` events into the
+  node's op log; the op log is private to `Node`, so a one-line public pass-through was added rather
+  than reaching into `node._oplog`.
+- **D10, `local_ips`.** §3 takes offsets from "the reference laptop's own file", but offset files
+  only carried a hostname, and nothing maps hostnames to IPs. `netcheck.py` now records which
+  hosts-file IPs belong to the measuring machine (a socket can bind only to a local IP, which works
+  the same on macOS and Windows). Older files without the field are treated as "no reference file".
+- **D11, run folder names.** §6.3's `<YYYYMMDD-HHMM>-r<k>` would collide for the cells of one
+  scenario (M4 has 15 cells per repeat); the cell (or LAN label) is added, and local runs use
+  seconds in the timestamp.
+- **D12, tool options.** `--env` and `--record` give hand-collected LAN runs the same `run.json`,
+  analysis and `logs.zip` as local runs; `--cell` reruns one failed cell; `SMOKE` is the tiny
+  scenario the sweep smoke test (§8) needs; `--whole-log` forces the M5/M6 window rule when a label
+  is missing.
 
 ---
 
@@ -216,6 +245,46 @@ and returns None on `grpc.RpcError` or the closed-channel `ValueError`.
     logged `put`/`delete`, which is what converged peers hold.
   - The Mac port-reuse check (open item) is a checklist step.
 
+### Measurement build (phase 6)
+- **Byte counts** come from protobuf `ByteSize()` on the message actually sent (`push_send` once per
+  batch; `sync` request and reply; `join` snapshot). Computing them costs a little CPU on every
+  message; the cost is identical in every arm.
+- **`stats`** is written by a fifth thread only when `stats_interval > 0` (library default 0;
+  `peer.py` default 1.0). `os.times()` CPU on Windows advances in about 15.6 ms ticks, so CPU rates
+  are only meaningful over intervals of a second or more.
+- **Workload details.** `WORKLOAD_DONE n` counts every write issued, including counter increments.
+  `--burst` applies to all workloads (random: K distinct keys per burst, so `--burst` ≤ `--keys`;
+  fill: the next K keys; counter: K increments). `max_lag_ms` is the largest lateness of an
+  operation's start against its due time. `LINGER_DONE` prints only when `--linger` > 0, while the
+  `linger_end` event is always written. Values from `--value-size` are ASCII `"<index>:xxx…"` strings
+  so their encoded size is exact. The reader uses a separate RNG (seeded from `--seed`), so turning
+  reads on does not change the workload's key sequence.
+- **M4 reader** gets `--duration 3600`: it reads until the sweep stops it, so reads cover the
+  writer's whole run whatever the start-up skew. **M5b's joiner** runs no workload.
+- **analyze.py rules.**
+  - *Receivers* for delivery latency: every other replica whose log spans the write time. Writes
+    a receiver never applied but already held a higher version of are "delivered by supersession";
+    the rest are `not_delivered_pairs`.
+  - *Undelivered writes* use survivors only (not crashed, still logging at the last write).
+    A replica counts as crashed if it logged `crash` or has no `stop` line.
+  - *Stale read* counts only when the missed write precedes the read by more than the error bound
+    (conservative), and the age is from the oldest missed write.
+  - *Concurrent overwrite* compares each write with the next higher version of its key only.
+  - *Crash time* given with `--crash-time` is on the reference clock (a `time.time()` value).
+  - *Partition*: unplug and replug times are the mean of the marks with that text; sides are the
+    connected groups of mutually-alive replicas at mid-partition (so a three-way split is reported
+    as three sides). Membership heal = slowest cross-side `alive` after replug; data heal = slowest
+    cross-side apply of a write made during the partition.
+  - *False suspicion*: a `gone` later followed by `alive` for the same peer on the same observer;
+    those whose `gone` falls between unplug and replug + 1 s are counted as explained by the partition.
+  - *Default reference IP*: `--ref-ip`, else the lowest local IP across the offset files, else the
+    lowest host IP in the logs.
+  - *Percentiles* use linear interpolation between closest ranks.
+- **Measured on Windows (dry runs):** 64 B values at 1,000 writes/s were sustained (p50 delivery
+  0.32 ms); 1 MB batches at 1,000/s saturated at about 2,560 writes/s with 16.8 s maximum lag, about
+  34% of writes delivered by supersession and about 48% stale reads. These are dry-run numbers on an
+  unrecorded commit, not baseline data.
+
 ---
 
 ## 3. Platform findings
@@ -253,6 +322,8 @@ and returns None on `grpc.RpcError` or the closed-channel `ValueError`.
 - **macOS test run** of the full suite is deferred until all phases are done (reviewer decision);
   the runbook checklist runs `python -m pytest -q` on every laptop.
 - **LAN sessions T1–T8** are run by the team; results go in `docs/results/` for analysis.
+- **Phase 6 collection** (measurement runbook) starts after T1–T8 pass, from the commit tagged
+  `baseline-v1`. D8–D12 approved 2026-12-12; the build commit is tagged `baseline-v1`.
 - **Push and Sync to dead-but-not-yet-gone peers on Windows (known, unchanged).** Until a crashed
   peer is marked gone (up to `fail_timeout`, 5 s by default), the sync thread may pick it and wait the
   full `SYNC_TIMEOUT` (5 s) on Windows, skipping that many sync rounds; the sender waits up to
