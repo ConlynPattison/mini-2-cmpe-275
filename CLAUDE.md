@@ -38,7 +38,14 @@ or cite it unless something in the plan is truly unclear; where they differ, the
 ## Current status
 Phase 0 (scaffold) — done and reviewed.
 Phase 1 (store) — done and reviewed. `mini2/store.py`, `tests/test_store.py`,
-`tests/test_store_properties.py`; 72 tests pass. Phase 2 (membership + node skeleton) in progress.
+`tests/test_store_properties.py`; 72 tests pass.
+Phase 2 (membership + node skeleton) — done and reviewed. `mini2/membership.py`, `mini2/oplog.py`,
+`mini2/node.py` (no Push/Sync/data API/leave yet), `tests/helpers.py`, `tests/test_membership.py`,
+`tests/test_membership_live.py`; 95 tests pass. Phase 3 (replication) in progress.
+macOS test runs are deferred until all phases are done (reviewer decision).
+
+Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;
+add to it whenever the implementation departs from or interprets the plan (and log deviations in §9).
 
 ## Commands
 - Create venv (macOS): `python3.13 -m venv .venv && source .venv/bin/activate`
@@ -54,10 +61,6 @@ See `.claude/plan/IMPLEMENTATION_PLAN.md` §4. Do not add modules without asking
 The plan and design doc live in `.claude/plan/`, not at the repo root as §4 shows (reviewer decision).
 Claude Code working material (plan, skills, and the `design/`, `docs/`, `execution/` folders) lives under `.claude/`.
 
-## Approved decisions not yet in code
-- Phase 2: raise gRPC message size limits above the 4 MB default on the server and every channel
-  (full-state `Sync`/`Join` and 500-entry `Push` batches can exceed 4 MB). Logged in the plan's §9.
-
 ## Gotchas
 - Keep `replica.proto` inside `mini2/` and compile with `-I.`, so the generated code imports `from mini2 import replica_pb2`.
 - Pin `grpcio` and `grpcio-tools` to the same version. The generated `replica_pb2_grpc.py` records
@@ -72,3 +75,9 @@ Claude Code working material (plan, skills, and the `design/`, `docs/`, `executi
 - Hypothesis merge tests derive each value from its version `(key, ts, replica)`: one version is one
   write. Random values per version would break commutativity by construction, not by a bug.
 - Always run tests as `python -m pytest` (not bare `pytest`) so the repo root is on `sys.path`.
+- Windows does not refuse a connection to a closed localhost port promptly: the RPC runs to its
+  deadline. Any first call to a dead peer costs its full timeout. Keep RPC timeouts on the heartbeat
+  path at or below the heartbeat interval (deviation D5).
+- gRPC reconnect backoff defaults to growing up to 120 s; channels cap it at 5 s (deviation D6).
+- Live tests bind to `127.0.0.1` (via `tests/helpers.py`) to avoid firewall prompts. To check a
+  live test for flakiness, run it 10 times in a loop; a single pass proves little.

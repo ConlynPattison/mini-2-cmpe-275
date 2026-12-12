@@ -558,7 +558,7 @@ current; the Deviations log below is complete.
 |---|---|---|
 | 0 Scaffold | done (4 tests pass on Windows, Python 3.13.17) | 2026-12-12 |
 | 1 Store | done (72 tests pass on Windows, Python 3.13.17) | 2026-12-12 |
-| 2 Membership + node skeleton | not started | |
+| 2 Membership + node skeleton | done (95 tests pass on Windows, Python 3.13.17) | 2026-12-12 |
 | 3 Replication | not started | |
 | 4 Peer app, tools, e2e | not started | |
 | 5 LAN validation | not started | |
@@ -572,3 +572,5 @@ Deviations (append only):
 | 1 | Added `.claude/skills/python-documentation/SKILL.md` (documentation standard for Claude Code), not listed in §4 | Reviewer asked for a documentation standard | Reviewer, 2026-12-12 |
 | 2 | gRPC server and channels set `grpc.max_receive_message_length` / `grpc.max_send_message_length` above the 4 MB default | Full-state `Sync`/`Join` and `Push` batches of up to 500 × 64 KB entries can exceed 4 MB | Reviewer, 2026-12-12 |
 | 1 | `CLAUDE/` removed; its contents moved to `.claude/` (plan and design doc now at `.claude/plan/`), replacing the Phase 0 location above | Keep all Claude Code material in one folder | Reviewer, 2026-12-12 |
+| 2 | Heartbeat and probe RPC timeout is `min(HEARTBEAT_TIMEOUT, heartbeat_interval)`, not a flat `HEARTBEAT_TIMEOUT` | Windows does not refuse connections to a closed port promptly; a 1 s block on a dead peer stalled heartbeats past the 0.6 s test fail timeout and got live nodes marked gone. Unchanged at default timings. Details: `.claude/execution/deviations.md` D5 | Reviewer, 2026-12-12 |
+| 2 | Channels set `grpc.max_reconnect_backoff_ms = 5000` | Default backoff grows to 120 s, so a peer returning at the same address could stay unreachable on a cached channel for minutes. Details: `.claude/execution/deviations.md` D6 | Reviewer, 2026-12-12 |
