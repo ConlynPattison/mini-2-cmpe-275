@@ -561,7 +561,7 @@ current; the Deviations log below is complete.
 | 2 Membership + node skeleton | done (95 tests pass on Windows, Python 3.13.17) | 2026-12-12 |
 | 3 Replication | done (107 tests pass on Windows, Python 3.13.17) | 2026-12-12 |
 | 4 Peer app, tools, e2e | done (112 tests pass on Windows, Python 3.13.17, about 27 s) | 2026-12-12 |
-| 5 LAN validation | not started | |
+| 5 LAN validation | tools and docs done (113 tests pass on Windows); sessions T1–T8 not yet run | tools and docs: 2026-12-12 |
 
 Deviations (append only):
 

@@ -193,6 +193,29 @@ and returns None on `grpc.RpcError` or the closed-channel `ValueError`.
   The counter test uses `--rate 200` so 200 increments take 1 s (the default 20/s would take 10 s).
   The op-log check runs its own scenario with `--exit-after-workload`, which also covers that flag.
 
+### LAN validation tooling (phase 5)
+- **`netcheck.py` timing.** One untimed warm-up `Status` call per address opens the connection
+  (so connection setup does not inflate RTT); RTT uses `time.perf_counter()`, and the offset uses
+  the wall-clock midpoint `t0_wall + rtt / 2`. Each peer's entry also carries `offset_error_ms`
+  (half the min RTT, the bound on the offset error) and the number of successful samples.
+- **`netcheck.py` output.** Writes `logs/offsets-<hostname>.json` relative to the current directory,
+  like `peer.py`'s default `--log-dir logs`. Exits 0 if every address answered, 1 otherwise (the
+  plan does not specify an exit code). Unreachable addresses are recorded as `{"reachable": false}`.
+- **netcheck test** lives in `tests/test_e2e.py` (the tools' end-to-end file); the plan lists no
+  phase 5 tests. On one machine it checks reachability, RTT ordering, |offset| < 50 ms, the
+  UNREACHABLE row, and the JSON file.
+- **Runbook choices.**
+  - T5 is a separate run (T3 plus one `--drop-push-prob 1.0` peer) so its logs stay clean.
+  - T6 crashes a workload peer with a hard kill by port (`Stop-Process` / `kill -9`), because a
+    peer's REPL only starts after its workload; Ctrl-C would be a graceful leave, not a crash.
+  - T7's leaver runs with a REPL and no workload, writes three unique `t7/*` keys, then `leave`s,
+    so "its writes are present everywhere" can be checked exactly (the random workload's keys are
+    shared and get overwritten).
+  - T8's overwritten-key count is a short analysis script embedded in the runbook (run from a
+    scratch file), not a new module. Final value per key = highest `(ts, writer)` over every
+    logged `put`/`delete`, which is what converged peers hold.
+  - The Mac port-reuse check (open item) is a checklist step.
+
 ---
 
 ## 3. Platform findings
@@ -223,9 +246,13 @@ and returns None on `grpc.RpcError` or the closed-channel `ValueError`.
 ## 4. Open items
 
 - **Port reuse on macOS (unverified).** gRPC sets `SO_REUSEPORT` on platforms that support it, which
-  may let two peers bind the same port on the Mac without an error, splitting traffic. Check on the
-  Mac in phase 4/5; if confirmed, the fix is the server option `("grpc.so_reuseport", 0)`, which would
-  need reviewer approval.
+  may let two peers bind the same port on the Mac without an error, splitting traffic. On Windows a
+  second bind is refused (`RuntimeError: Failed to bind`, WSA error 10048), checked in phase 5. The
+  Mac check is a step in `docs/lan-runbook.md`; if the second peer starts, the fix is the server
+  option `("grpc.so_reuseport", 0)`, which would need reviewer approval.
+- **macOS test run** of the full suite is deferred until all phases are done (reviewer decision);
+  the runbook checklist runs `python -m pytest -q` on every laptop.
+- **LAN sessions T1–T8** are run by the team; results go in `docs/results/` for analysis.
 - **Push and Sync to dead-but-not-yet-gone peers on Windows (known, unchanged).** Until a crashed
   peer is marked gone (up to `fail_timeout`, 5 s by default), the sync thread may pick it and wait the
   full `SYNC_TIMEOUT` (5 s) on Windows, skipping that many sync rounds; the sender waits up to

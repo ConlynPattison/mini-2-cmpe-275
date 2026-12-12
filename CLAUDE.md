@@ -45,7 +45,9 @@ Phase 3 (replication) — done and reviewed. `mini2/node.py` now has the data AP
 threads, Push/Sync handlers and `leave`; `tests/test_replication.py`; 107 tests pass (about 14 s).
 Phase 4 (peer app, tools, e2e) — done and reviewed (launch.py Ctrl-C checked by hand). `peer.py`, `tools/launch.py`,
 `tools/status.py`, `README.md`, `tests/test_e2e.py`; 112 tests pass (about 27 s).
-Phase 5 (LAN validation: `tools/netcheck.py`, runbook, results template) in progress.
+Phase 5 (LAN validation) — tools and docs done and reviewed: `tools/netcheck.py`,
+`docs/lan-runbook.md`, `docs/results/TEMPLATE.md`; 113 tests pass (about 30 s). Sessions T1–T8 are
+run by the team on the three laptops; results go in `docs/results/` and come back for analysis.
 macOS test runs are deferred until all phases are done (reviewer decision).
 
 Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;

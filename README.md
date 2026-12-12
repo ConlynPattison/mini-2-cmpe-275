@@ -81,3 +81,8 @@ python tools/status.py --hosts hosts.txt --wait 15
 Prints one row per peer (entries, tombstones, state-hash prefix, and how many peers it sees alive,
 gone or left), then `CONVERGED` (exit 0) if every reachable peer has the same state hash, else
 `DIVERGED` (exit 1). `--wait N` keeps polling once a second for up to N seconds.
+
+## Running across laptops
+
+`docs/lan-runbook.md` covers setup (fixed IPs, firewall, hosts files) and the validation sessions.
+`python tools/netcheck.py --hosts hosts.txt` measures round-trip times and clock offsets to every peer.

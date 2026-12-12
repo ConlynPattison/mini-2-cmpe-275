@@ -192,6 +192,31 @@ def test_repl_smoke(tmp_path):
     assert lines[1:] == ["OK", "1", "OK", '["x"]', "BYE"]
 
 
+def test_netcheck_reports_rtt_and_offsets(tmp_path, peers):
+    # Phase 5 tool: on one machine every peer shares a clock, so offsets must be near zero.
+    peers.append(spawn(tmp_path / "logs"))
+    peers.append(spawn(tmp_path / "logs", [peers[0]["address"]]))
+    dead = f"127.0.0.1:{free_port()}"
+    hosts = tmp_path / "hosts.txt"
+    hosts.write_text("# test hosts\n\n" + "\n".join([p["address"] for p in peers] + [dead]) + "\n",
+                     encoding="utf-8")
+    result = subprocess.run([sys.executable, str(ROOT / "tools" / "netcheck.py"), "--hosts", str(hosts),
+                             "--samples", "5"], cwd=tmp_path, capture_output=True, text=True,
+                            encoding="utf-8", timeout=60)
+    assert result.returncode == 1, result.stdout + result.stderr  # one address is unreachable
+    assert f"{dead:<21}  UNREACHABLE" in result.stdout
+
+    reports = list((tmp_path / "logs").glob("offsets-*.json"))
+    assert len(reports) == 1
+    report = json.loads(reports[0].read_text(encoding="utf-8"))
+    assert report["peers"][dead] == {"reachable": False}
+    for peer in peers:
+        r = report["peers"][peer["address"]]
+        assert r["reachable"] and r["replica_id"] == peer["replica_id"] and r["samples"] == 5
+        assert 0 < r["rtt_min_ms"] <= r["rtt_median_ms"]
+        assert abs(r["offset_ms"]) < 50.0, r
+
+
 def test_op_logs_parse_and_count_puts(tmp_path, peers):
     peers.append(spawn(tmp_path))
     workload = ["--workload", "random", "--duration", "1", "--rate", "50", "--exit-after-workload"]
