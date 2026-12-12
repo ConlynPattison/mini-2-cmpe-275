@@ -4,14 +4,19 @@ A Node embeds one Store (the data), one Membership (the member table) and one Op
 Replica gRPC service, and runs background threads that talk to other peers. Every peer is equal;
 there is no leader.
 
+Replication: a local write applies to the Store at once and is queued; the sender thread pushes
+queued entries to every alive peer. Every sync interval, the sync thread exchanges full state with
+one random alive peer, which repairs any lost push. A joining node copies a seed's full map. All
+merges use the Store's last-writer-wins rule, so duplicated, reordered or late messages are
+harmless and every connected peer converges once writes stop.
+
 Threads and locks: each of Store, Membership, OpLog and Node guards its own state with one lock,
 and no RPC is ever made while holding any of them. Remote failures (timeouts, unreachable peers)
 are caught and ignored; the next heartbeat or sync retries, so an unreachable peer never blocks
 local work or corrupts data.
-
-Phase 2 provides start, join via seeds, membership gossip, failure detection, Status and stop.
-Push, Sync, the data API and leave arrive in phase 3.
 """
+import json
+import queue
 import random
 import threading
 import time
@@ -83,14 +88,16 @@ def member_from_pb(msg: pb.Member) -> Member:
 
 
 class _Servicer(pb_grpc.ReplicaServicer):
-    """The Replica gRPC service; each method runs on a server pool thread and calls into the Node.
-
-    Push and Sync are not implemented until phase 3; the generated base class answers them with
-    UNIMPLEMENTED.
-    """
+    """The Replica gRPC service; each method runs on a server pool thread and calls into the Node."""
 
     def __init__(self, node: "Node"):
         self._node = node
+
+    def Push(self, request, context):
+        return self._node._on_push(request)
+
+    def Sync(self, request, context):
+        return self._node._on_sync(request)
 
     def Join(self, request, context):
         return self._node._on_join(request)
@@ -115,11 +122,12 @@ class Node:
         advertise: "host:port" other peers dial to reach us. Defaults to "127.0.0.1:<bound port>",
             which only works on one machine; LAN peers must pass their LAN address.
         seeds: "host:port" addresses to join through. Our own advertised address is skipped.
-        sync_interval: Seconds between anti-entropy rounds (phase 3).
+        sync_interval: Seconds between anti-entropy rounds.
         heartbeat_interval: Seconds between heartbeat ticks.
         fail_timeout: Seconds without a heartbeat rise before a peer is considered gone.
         log_dir: Directory for the op log `<replica_id>.jsonl`; None disables logging.
-        drop_push_prob: Probability of skipping each push to each peer, for tests (phase 3).
+        drop_push_prob: Probability of skipping each push to each peer, to simulate lost pushes in
+            tests and discovery runs. Sync still repairs what was skipped.
     """
 
     def __init__(self, port: int = 0, host: str = "0.0.0.0", advertise: str | None = None,
@@ -136,10 +144,14 @@ class Node:
         self._log_dir = log_dir
         self._drop_push_prob = drop_push_prob
 
-        self._lock = threading.Lock()  # guards _channels, _started and _stopped
+        # Guards _channels and the lifecycle flags. Local writes also hold it from the _leaving check
+        # through the enqueue, so once leave() sets _leaving no write can slip in behind its flush.
+        self._lock = threading.Lock()
         self._channels: dict[str, tuple[grpc.Channel, pb_grpc.ReplicaStub]] = {}
         self._started = False
         self._stopped = False
+        self._leaving = False
+        self._outbox: queue.Queue[tuple[str, Entry]] = queue.Queue()  # local writes awaiting push
         self._stop_event = threading.Event()
         self._threads: list[threading.Thread] = []
         self._server: grpc.Server | None = None
@@ -179,33 +191,162 @@ class Node:
 
         self._join_via_seeds(JOIN_TIMEOUT)
 
-        heartbeat = threading.Thread(target=self._heartbeat_loop, name=f"heartbeat-{self.replica_id[:8]}",
-                                     daemon=True)
-        self._threads.append(heartbeat)
-        heartbeat.start()
+        for name, target in (("sender", self._sender_loop), ("sync", self._sync_loop),
+                             ("heartbeat", self._heartbeat_loop)):
+            thread = threading.Thread(target=target, name=f"{name}-{self.replica_id[:8]}", daemon=True)
+            self._threads.append(thread)
+            thread.start()
+
+    def leave(self) -> None:
+        """Leave the group gracefully, then stop.
+
+        Order matters (plan §6.4): refuse new writes, flush every queued push, run one final sync
+        with a random alive peer, then mark our row left and announce it to every alive peer. A
+        clean leave therefore loses no write that reached the local store, and other peers stop
+        sending to us at once instead of waiting for the failure timeout. Announcement failures are
+        ignored; gossip spreads the left row anyway. Safe to call more than once.
+        """
+        with self._lock:
+            if self._leaving:
+                return
+            self._leaving = True
+            running = self._started and not self._stopped
+        if not running:
+            self.stop()
+            return
+        self._oplog.write("leave", stage="start")
+        self._outbox.join()
+        alive = self._membership.alive_peers()
+        if alive:
+            self._sync_with(random.choice(alive))
+        self._membership.mark_self_left()
+        for peer in self._membership.alive_peers():
+            self._send_heartbeat(peer.address)
+        self._oplog.write("leave", stage="done")
+        self.stop()
 
     def stop(self) -> None:
         """Stop abruptly, without announcing departure; other peers will mark us gone (a crash).
 
-        Safe to call more than once and before start().
+        Queued pushes that have not been sent are dropped; peers recover them only if they reached
+        someone else. Safe to call more than once and before start().
         """
         with self._lock:
             if self._stopped or not self._started:
                 self._stopped = True
                 return
-            self._stopped = True
+            self._stopped = True  # from here on _call() makes no new RPCs
+            channels = [channel for channel, _ in self._channels.values()]
+            self._channels.clear()
         self._stop_event.set()
+        # Channels close before the threads are joined (plan §6.4 closes them last): closing cancels
+        # in-flight calls, which on Windows could otherwise wait out a full timeout on a dead peer
+        # and outlast the 2 s join (plan §9; .claude/execution/deviations.md D7).
+        for channel in channels:
+            channel.close()
         for thread in self._threads:
             thread.join(timeout=2.0)
         if self._server is not None:
             self._server.stop(grace=0.5).wait()
-        with self._lock:
-            channels = [channel for channel, _ in self._channels.values()]
-            self._channels.clear()
-        for channel in channels:
-            channel.close()
         self._oplog.write("stop")
         self._oplog.close()
+
+    # --- data API -----------------------------------------------------------------------------
+    # Writes apply locally and return without waiting on the network; peers receive them by push,
+    # or by sync if a push is lost. Reads return the local copy, which may be stale.
+
+    def _local_write(self, write) -> None:
+        """Apply write() to the store, log it, and queue the entry for push.
+
+        Raises:
+            RuntimeError: leave() has begun.
+        """
+        with self._lock:
+            if self._leaving:
+                raise RuntimeError("node is leaving; writes are refused")
+            key, entry = write()
+            self._outbox.put((key, entry))  # unbounded queue: never blocks under the lock
+        if entry.value is None:
+            self._oplog.write("delete", key=key, ts=entry.ts, writer=entry.replica)
+        else:
+            self._oplog.write("put", key=key, ts=entry.ts, writer=entry.replica, bytes=len(entry.value))
+
+    def put(self, key: str, value) -> None:
+        """Write a JSON-encodable value under key.
+
+        Raises:
+            ValueError: The key is empty or not a str, or the encoded value exceeds MAX_VALUE_BYTES.
+            TypeError: The value is not JSON-serializable.
+            RuntimeError: leave() has begun.
+        """
+        self._local_write(lambda: (key, self._store.put(key, value)))
+
+    def get(self, key: str, default=None):
+        """Return the local value for key, or default if it is missing or deleted.
+
+        Logs a `get` event with the version read (ts and writer are null when the key is unknown),
+        so staleness can be measured offline.
+        """
+        entry = self._store.get_entry(key)
+        self._oplog.write("get", key=key, ts=None if entry is None else entry.ts,
+                          writer=None if entry is None else entry.replica)
+        if entry is None or entry.value is None:
+            return default
+        return json.loads(entry.value)
+
+    def delete(self, key: str) -> None:
+        """Delete key by writing a tombstone.
+
+        Raises:
+            ValueError: The key is empty or not a str.
+            RuntimeError: leave() has begun.
+        """
+        self._local_write(lambda: (key, self._store.delete(key)))
+
+    def incr(self, name: str, delta: int = 1) -> None:
+        """Add delta (which may be negative) to this replica's slot of counter name.
+
+        Logged as a `put` of the slot key `ctr/<name>/<replica_id>`.
+
+        Raises:
+            ValueError: The name is empty, not a str, or contains "/".
+            RuntimeError: leave() has begun.
+        """
+        self._local_write(lambda: (f"ctr/{name}/{self.replica_id}", self._store.incr(name, delta)))
+
+    def counter(self, name: str) -> int:
+        """Return the sum of all replicas' slots for counter name in the local copy (may be stale).
+
+        Raises:
+            ValueError: The name is empty, not a str, or contains "/".
+        """
+        return self._store.counter(name)
+
+    def set_add(self, name: str, element: str) -> None:
+        """Add element to set name. Logged as a `put` of `set/<name>/<element>`.
+
+        Raises:
+            ValueError: Bad name or element (see Store.set_add).
+            RuntimeError: leave() has begun.
+        """
+        self._local_write(lambda: (f"set/{name}/{element}", self._store.set_add(name, element)))
+
+    def set_remove(self, name: str, element: str) -> None:
+        """Remove element from set name. Logged as a `delete` of `set/<name>/<element>`.
+
+        Raises:
+            ValueError: Bad name or element (see Store.set_remove).
+            RuntimeError: leave() has begun.
+        """
+        self._local_write(lambda: (f"set/{name}/{element}", self._store.set_remove(name, element)))
+
+    def set_members(self, name: str) -> set[str]:
+        """Return the members of set name in the local copy (may be stale).
+
+        Raises:
+            ValueError: The name is empty, not a str, or contains "/".
+        """
+        return self._store.set_members(name)
 
     # --- diagnostics --------------------------------------------------------------------------
 
@@ -232,15 +373,27 @@ class Node:
 
     # --- outgoing RPCs (never called while holding a lock) -------------------------------------
 
-    def _stub(self, address: str) -> pb_grpc.ReplicaStub:
-        """Return the cached stub for address, creating its channel on first use."""
+    def _call(self, address: str, method: str, request, timeout: float):
+        """Make one RPC to address on its cached channel; return the reply, or None on any failure.
+
+        The channel is created on first use and reused. Returns None without calling once stop()
+        has begun, and when stop() closes the channel mid-call (the call is cancelled, or the
+        channel is already closed). Callers treat None as "peer unreachable this round".
+        """
         with self._lock:
+            if self._stopped:
+                return None
             cached = self._channels.get(address)
             if cached is None:
                 channel = grpc.insecure_channel(address, options=CHANNEL_OPTIONS)
                 cached = (channel, pb_grpc.ReplicaStub(channel))
                 self._channels[address] = cached
-            return cached[1]
+        try:
+            return getattr(cached[1], method)(request, timeout=timeout)
+        except grpc.RpcError:
+            return None
+        except ValueError:  # "Cannot invoke RPC on closed channel": stop() closed it after the lookup
+            return None
 
     def _self_row(self) -> Member:
         return next(m for m in self._membership.table() if m.replica_id == self.replica_id)
@@ -254,9 +407,8 @@ class Node:
             if seed == self.address:
                 continue
             request = pb.JoinRequest(joiner=member_to_pb(self._self_row()))
-            try:
-                snapshot = self._stub(seed).Join(request, timeout=timeout)
-            except grpc.RpcError:
+            snapshot = self._call(seed, "Join", request, timeout)
+            if snapshot is None:
                 self._oplog.write("join", via=seed, ok=False, entries=0, members=0)
                 continue
             self._merge_entries(entries_from_pb(snapshot.entries), source="join")
@@ -275,15 +427,78 @@ class Node:
         (plan §9; .claude/execution/deviations.md D5).
         """
         request = pb.MemberTable(members=[member_to_pb(m) for m in self._membership.table()])
-        timeout = min(HEARTBEAT_TIMEOUT, self._heartbeat_interval)
-        try:
-            reply = self._stub(address).Heartbeat(request, timeout=timeout)
-        except grpc.RpcError:
+        reply = self._call(address, "Heartbeat", request, min(HEARTBEAT_TIMEOUT, self._heartbeat_interval))
+        if reply is None:
             return False
         self._membership.merge([member_from_pb(m) for m in reply.members])
         return True
 
+    def _push_batch(self, items: list[tuple[str, Entry]]) -> None:
+        """Push one batch of local writes to every alive peer, one call per peer.
+
+        Each peer is skipped with probability drop_push_prob. Failures are logged and otherwise
+        ignored: the periodic sync delivers anything a push missed.
+        """
+        batch = pb.EntryBatch(entries=[entry_to_pb(k, e) for k, e in items])
+        for peer in self._membership.alive_peers():
+            if random.random() < self._drop_push_prob:
+                self._oplog.write("push_send", peer=peer.replica_id, entries=len(items), ok=False,
+                                  dropped=True, ms=0.0)
+                continue
+            started = time.monotonic()
+            ok = self._call(peer.address, "Push", batch, PUSH_TIMEOUT) is not None
+            self._oplog.write("push_send", peer=peer.replica_id, entries=len(items), ok=ok, dropped=False,
+                              ms=round((time.monotonic() - started) * 1000, 3))
+
+    def _sync_with(self, peer: Member) -> bool:
+        """Run one anti-entropy round: send our full map to peer, merge the full map it returns.
+
+        Logs a `sync` event (initiator side). Returns False if the call failed; the next round
+        retries with another random peer.
+        """
+        snapshot = self._store.snapshot()
+        request = pb.EntryBatch(entries=[entry_to_pb(k, e) for k, e in snapshot.items()])
+        started = time.monotonic()
+        reply = self._call(peer.address, "Sync", request, SYNC_TIMEOUT)
+        if reply is None:
+            self._oplog.write("sync", peer=peer.replica_id, sent=len(snapshot), received=0, applied=0,
+                              ok=False, ms=round((time.monotonic() - started) * 1000, 3))
+            return False
+        applied = self._merge_entries(entries_from_pb(reply.entries), source="sync")
+        self._oplog.write("sync", peer=peer.replica_id, sent=len(snapshot), received=len(reply.entries),
+                          applied=len(applied), ok=True, ms=round((time.monotonic() - started) * 1000, 3))
+        return True
+
     # --- background threads -------------------------------------------------------------------
+
+    def _sender_loop(self) -> None:
+        """Drain the outbox in batches of up to MAX_BATCH and push each batch to all alive peers.
+
+        task_done() is called for every item taken, even if pushing failed, so leave() can wait for
+        the outbox to empty with queue.join(). The 0.1 s get timeout lets the loop notice stop.
+        """
+        while not self._stop_event.is_set():
+            try:
+                items = [self._outbox.get(timeout=0.1)]
+            except queue.Empty:
+                continue
+            while len(items) < MAX_BATCH:
+                try:
+                    items.append(self._outbox.get_nowait())
+                except queue.Empty:
+                    break
+            try:
+                self._push_batch(items)
+            finally:
+                for _ in items:
+                    self._outbox.task_done()
+
+    def _sync_loop(self) -> None:
+        """Every sync interval, sync with one random alive peer; do nothing when none is alive."""
+        while not self._stop_event.wait(self._sync_interval):
+            alive = self._membership.alive_peers()
+            if alive:
+                self._sync_with(random.choice(alive))
 
     def _heartbeat_loop(self) -> None:
         """Every heartbeat interval: tick, gossip, occasionally probe and fall back, log changes.
@@ -333,6 +548,16 @@ class Node:
         return changed
 
     # --- gRPC handlers (run on server pool threads) --------------------------------------------
+
+    def _on_push(self, request: pb.EntryBatch) -> pb.Ack:
+        """Merge pushed entries; stale or duplicate entries are ignored by the merge rule."""
+        self._merge_entries(entries_from_pb(request.entries), source="push")
+        return pb.Ack()
+
+    def _on_sync(self, request: pb.EntryBatch) -> pb.EntryBatch:
+        """Merge the initiator's full map, then reply with ours (taken after the merge)."""
+        self._merge_entries(entries_from_pb(request.entries), source="sync")
+        return pb.EntryBatch(entries=[entry_to_pb(k, e) for k, e in self._store.snapshot().items()])
 
     def _on_join(self, request: pb.JoinRequest) -> pb.Snapshot:
         """Admit a joiner: record its row, then reply with our full map and member table."""

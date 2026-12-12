@@ -22,6 +22,7 @@ Sections:
 | D4 | 2 | gRPC message size limits removed (`-1`) on the server and every channel. | `mini2/node.py` `GRPC_OPTIONS` | 2026-12-12 |
 | D5 | 2 | Heartbeat and probe RPC timeout is `min(HEARTBEAT_TIMEOUT, heartbeat_interval)` instead of a flat `HEARTBEAT_TIMEOUT`. | `mini2/node.py` `Node._send_heartbeat` | 2026-12-12 (Decision 1, option A) |
 | D6 | 2 | Channels cap gRPC reconnect backoff at 5000 ms (`grpc.max_reconnect_backoff_ms`). | `mini2/node.py` `CHANNEL_OPTIONS` | 2026-12-12 (Decision 2) |
+| D7 | 3 | `stop()` closes channels *before* joining threads (§6.4 closes them last), and no new RPC starts once stop has begun. | `mini2/node.py` `Node.stop`, `Node._call` | 2026-12-12 |
 
 ### D4: gRPC message size
 
@@ -75,6 +76,26 @@ which on Windows waits out the call's full timeout (F1) instead of failing at on
 cost for heartbeats. Push (`PUSH_TIMEOUT` 1.0 s) and Sync (`SYNC_TIMEOUT` 5.0 s) to dead-but-not-yet-
 gone peers will feel it in phase 3; watch for it there.
 
+### D7: close channels before joining threads in `stop()`
+
+**Problem.** §6.4 orders stop as: set event, join threads (2 s each), stop server, close channels.
+A sync or sender thread can be mid-call to a peer that has just died; on Windows that call waits out
+its whole timeout (F1: `SYNC_TIMEOUT` 5 s, `PUSH_TIMEOUT` 1 s). The 2 s join then expires, `stop()`
+returns late, and the thread outlives the node. Every `leave()` ends in `stop()`, so it pays too.
+
+**Evidence (Windows).** Live tests that stop nodes one after another (each later node's threads may
+be calling an already-stopped one) took about 2.3 s each instead of 0.3 s; the replication plus
+live-membership tests took 16–27 s per run. After D7: 12–13 s per run, steady, 10 of 10 runs passing.
+A check confirmed that `channel.close()` cancels an in-flight call at once (`CANCELLED` after 0.3 s
+against a 5 s deadline) and that a call on a closed channel raises `ValueError`.
+
+**Change.** `stop()` marks the node stopped and takes the channel list under the node lock, sets the
+stop event, closes the channels (cancelling in-flight calls), then joins threads, stops the server,
+and logs `stop`. All outgoing RPCs go through `Node._call`, which makes no call once stop has begun
+and returns None on `grpc.RpcError` or the closed-channel `ValueError`.
+
+**Effect.** Same observable stop semantics (abrupt, no leave announcement); stop is just prompt.
+
 ---
 
 ## 2. Interpretations (within the plan)
@@ -118,13 +139,39 @@ gone peers will feel it in phase 3; watch for it there.
 - `OpLog` creates the log directory, opens the file with `newline="\n"` so log bytes are identical
   on macOS and Windows, and silently drops writes after `close()` so late threads are harmless.
 
+### Replication (phase 3)
+- **Op-log events for the convention helpers.** `incr` and `set_add` log a `put` of the underlying
+  key (`ctr/<name>/<replica_id>`, `set/<name>/<element>`); `set_remove` logs a `delete`. So the phase
+  4 check "count of `put` lines matches the workload count" holds for the counter workload.
+- **Only `Node.get` logs `get`.** `counter()` and `set_members()` read many keys and log nothing;
+  §6.3 defines `get` per key.
+- **`peer` fields** in `push_send` and `sync` are replica ids (as in `member`); addresses are in the
+  `member` lines. A dropped push logs `ok=false, dropped=true, ms=0`.
+- **Write path locking.** Local writes hold the node lock from the "leaving?" check through the
+  store write and the enqueue (an unbounded queue, so it never blocks). Once `leave()` sets its flag,
+  no write can land behind its flush. Lock order is always Node, then Store.
+- **Writes after `stop()`** (a simulated crash) are not refused: the plan only refuses writes after
+  `leave()` begins. They apply locally and are queued but never sent.
+- **`leave()`** is safe to call more than once; on a node that is not running it just stops. Its
+  final announcement uses the same capped heartbeat call as gossip (D5).
+- **Sync handler** replies with a snapshot taken after merging the request, as §6.4 says.
+- **All outgoing RPCs go through `Node._call`** (see D7), which returns None on failure.
+- **Tests.**
+  - The concurrent-writes test takes each write's version from the op-log `put` lines and expects
+    the higher `(ts, writer)` to win; a barrier releases both writers together.
+  - "Tombstone wins over an older put" sends a stale entry straight to a node with a raw `Push`,
+    standing in for a delayed push.
+  - "Leave under writes" waits up to 1 s for the 200 keys on B and C (pushes were acked before
+    `leave()` returned, so this normally passes at once).
+  - The >4 MB test (D4) pushes about 4.8 MB from A to B and then joins D through A.
+
 ---
 
 ## 3. Platform findings
 
 - **F1. Windows: refused connections are slow.** An RPC to a localhost port with no listener ran its
   full 2.0 s deadline (`DEADLINE_EXCEEDED`) rather than failing with `UNAVAILABLE`. Any first call to
-  a dead peer costs its whole timeout on Windows. Drove D5; affects D6's trade-off.
+  a dead peer costs its whole timeout on Windows. Drove D5 and D7; affects D6's trade-off.
 - **F2. gRPC reconnect backoff.** Default backoff grows to 120 s; measured 6.6 s recovery after 20 s
   of failures. Drove D6.
 - **F3. Python install.** On the Windows dev laptop, `winget` installs are blocked by organization
@@ -143,6 +190,10 @@ gone peers will feel it in phase 3; watch for it there.
   may let two peers bind the same port on the Mac without an error, splitting traffic. Check on the
   Mac in phase 4/5; if confirmed, the fix is the server option `("grpc.so_reuseport", 0)`, which would
   need reviewer approval.
-- **Join larger than 4 MB.** Test D4 end-to-end in phase 3 once `put` exists.
-- **Push and Sync to dead peers on Windows.** Measure in phase 3 how `PUSH_TIMEOUT` and
-  `SYNC_TIMEOUT` interact with F1 and D6 (sender-queue backlog, sync round length).
+- **Push and Sync to dead-but-not-yet-gone peers on Windows (known, unchanged).** Until a crashed
+  peer is marked gone (up to `fail_timeout`, 5 s by default), the sync thread may pick it and wait the
+  full `SYNC_TIMEOUT` (5 s) on Windows, skipping that many sync rounds; the sender waits up to
+  `PUSH_TIMEOUT` (1 s) per batch for it, delaying pushes to the peers after it in the loop. The plan's
+  timeouts are kept; stop is no longer affected (D7). Worth measuring in discovery (crash right after
+  a write, join under heavy writes).
+- ~~Join larger than 4 MB~~: done in phase 3 (`test_join_and_push_larger_than_grpc_default_limit`).

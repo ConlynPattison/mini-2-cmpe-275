@@ -40,8 +40,10 @@ Phase 0 (scaffold) — done and reviewed.
 Phase 1 (store) — done and reviewed. `mini2/store.py`, `tests/test_store.py`,
 `tests/test_store_properties.py`; 72 tests pass.
 Phase 2 (membership + node skeleton) — done and reviewed. `mini2/membership.py`, `mini2/oplog.py`,
-`mini2/node.py` (no Push/Sync/data API/leave yet), `tests/helpers.py`, `tests/test_membership.py`,
-`tests/test_membership_live.py`; 95 tests pass. Phase 3 (replication) in progress.
+`mini2/node.py` skeleton, `tests/helpers.py`, `tests/test_membership.py`, `tests/test_membership_live.py`.
+Phase 3 (replication) — done and reviewed. `mini2/node.py` now has the data API, sender and sync
+threads, Push/Sync handlers and `leave`; `tests/test_replication.py`; 107 tests pass (about 14 s).
+Phase 4 (peer app, tools, e2e) in progress.
 macOS test runs are deferred until all phases are done (reviewer decision).
 
 Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;
@@ -79,5 +81,7 @@ Claude Code working material (plan, skills, and the `design/`, `docs/`, `executi
   deadline. Any first call to a dead peer costs its full timeout. Keep RPC timeouts on the heartbeat
   path at or below the heartbeat interval (deviation D5).
 - gRPC reconnect backoff defaults to growing up to 120 s; channels cap it at 5 s (deviation D6).
+- Make every outgoing RPC through `Node._call` (returns None on failure). `stop()` closes channels
+  before joining threads so in-flight calls are cancelled instead of outliving the join (D7).
 - Live tests bind to `127.0.0.1` (via `tests/helpers.py`) to avoid firewall prompts. To check a
   live test for flakiness, run it 10 times in a loop; a single pass proves little.
