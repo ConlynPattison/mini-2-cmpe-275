@@ -1,3 +1,4 @@
+"""Phase 0 smoke tests: the generated gRPC code imports and the messages serialize."""
 from mini2 import replica_pb2, replica_pb2_grpc
 
 
@@ -14,7 +15,8 @@ def test_entry_round_trip():
     e = replica_pb2.Entry(key="k/1", value=b'{"a":1}', deleted=False, ts=42, replica="abc123")
     back = replica_pb2.Entry.FromString(e.SerializeToString())
     assert back == e
-    assert (back.key, back.value, back.deleted, back.ts, back.replica) == ("k/1", b'{"a":1}', False, 42, "abc123")
+    fields = (back.key, back.value, back.deleted, back.ts, back.replica)
+    assert fields == ("k/1", b'{"a":1}', False, 42, "abc123")
 
 
 def test_tombstone_entry_round_trip():

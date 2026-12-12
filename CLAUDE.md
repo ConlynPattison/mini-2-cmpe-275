@@ -6,10 +6,10 @@ Writes apply locally, are pushed to all live peers, and are repaired by periodic
 Conflicts resolve by last-writer-wins on `(Lamport ts, replica id)`. Membership is a gossip
 heartbeat table with a seed list. There is no leader. Consistency is eventual.
 
-**`CLAUDE/plan/IMPLEMENTATION_PLAN.md` is the spec.** Read it before every phase. Build the baseline only:
+**`.claude/plan/IMPLEMENTATION_PLAN.md` is the spec.** Read it before every phase. Build the baseline only:
 no variations, no spreadsheet app.
 
-`CLAUDE/plan/Mini 2 Baseline Design.md` is the design doc behind the plan (the *why*). Do not consult
+`.claude/plan/Mini 2 Baseline Design.md` is the design doc behind the plan (the *why*). Do not consult
 or cite it unless something in the plan is truly unclear; where they differ, the plan wins.
 
 ## How we work
@@ -27,6 +27,7 @@ or cite it unless something in the plan is truly unclear; where they differ, the
   - no features the plan does not list.
 - Tests ship with the code. Never skip or weaken a test to make it pass. Wait with `wait_until`, not `sleep`.
 - Never make an RPC while holding a lock.
+- Document code by the `python-documentation` skill (`.claude/skills/python-documentation/SKILL.md`).
 - Code must run on macOS and Windows:
   - use `pathlib` and `sys.executable`;
   - no `shell=True`;
@@ -35,7 +36,9 @@ or cite it unless something in the plan is truly unclear; where they differ, the
 - Update this file at the end of each phase.
 
 ## Current status
-Phase 0 (scaffold) — done and reviewed. Phase 1 (store) in progress.
+Phase 0 (scaffold) — done and reviewed.
+Phase 1 (store) — done and reviewed. `mini2/store.py`, `tests/test_store.py`,
+`tests/test_store_properties.py`; 72 tests pass. Phase 2 (membership + node skeleton) in progress.
 
 ## Commands
 - Create venv (macOS): `python3.13 -m venv .venv && source .venv/bin/activate`
@@ -47,8 +50,9 @@ Phase 0 (scaffold) — done and reviewed. Phase 1 (store) in progress.
 - Run tests: `python -m pytest -q`
 
 ## Layout
-See `CLAUDE/plan/IMPLEMENTATION_PLAN.md` §4. Do not add modules without asking.
-The plan and design doc live in `CLAUDE/plan/`, not at the repo root as §4 shows (reviewer decision).
+See `.claude/plan/IMPLEMENTATION_PLAN.md` §4. Do not add modules without asking.
+The plan and design doc live in `.claude/plan/`, not at the repo root as §4 shows (reviewer decision).
+Claude Code working material (plan, skills, and the `design/`, `docs/`, `execution/` folders) lives under `.claude/`.
 
 ## Approved decisions not yet in code
 - Phase 2: raise gRPC message size limits above the 4 MB default on the server and every channel
@@ -62,4 +66,9 @@ The plan and design doc live in `CLAUDE/plan/`, not at the repo root as §4 show
   The cp313 macOS wheels are `macosx_11_0_universal2`, so the Intel Mac needs macOS 11 or later.
 - On the Windows dev laptop, Python 3.13 is installed via Chocolatey (`choco install python313`, admin
   shell) at `C:\Python313`, matching the other versions; winget installs are blocked by org policy.
+- Values are encoded exactly as the plan says (`json.dumps(..., sort_keys=True, separators=(",", ":"))`,
+  default `ensure_ascii=True`), so non-ASCII text is `\uXXXX`-escaped and counts 6 bytes per character
+  toward the 64 KB limit.
+- Hypothesis merge tests derive each value from its version `(key, ts, replica)`: one version is one
+  write. Random values per version would break commutativity by construction, not by a bug.
 - Always run tests as `python -m pytest` (not bare `pytest`) so the repo root is on `sys.path`.

@@ -557,7 +557,7 @@ current; the Deviations log below is complete.
 | Phase | Status | Reviewed |
 |---|---|---|
 | 0 Scaffold | done (4 tests pass on Windows, Python 3.13.17) | 2026-12-12 |
-| 1 Store | not started | |
+| 1 Store | done (72 tests pass on Windows, Python 3.13.17) | 2026-12-12 |
 | 2 Membership + node skeleton | not started | |
 | 3 Replication | not started | |
 | 4 Peer app, tools, e2e | not started | |
@@ -569,4 +569,6 @@ Deviations (append only):
 |---|---|---|---|
 | 0 | `IMPLEMENTATION_PLAN.md` lives at `CLAUDE/plan/IMPLEMENTATION_PLAN.md`, not the repo root (§4); the design doc is saved beside it as `CLAUDE/plan/Mini 2 Baseline Design.md` | Reviewer's chosen location | Reviewer, 2026-12-12 |
 | 0 | Added `.gitignore` (`__pycache__/`, `logs/`), not listed in §4 | Keep bytecode and op logs out of `git status` | Reviewer, 2026-12-12 |
+| 1 | Added `.claude/skills/python-documentation/SKILL.md` (documentation standard for Claude Code), not listed in §4 | Reviewer asked for a documentation standard | Reviewer, 2026-12-12 |
 | 2 | gRPC server and channels set `grpc.max_receive_message_length` / `grpc.max_send_message_length` above the 4 MB default | Full-state `Sync`/`Join` and `Push` batches of up to 500 × 64 KB entries can exceed 4 MB | Reviewer, 2026-12-12 |
+| 1 | `CLAUDE/` removed; its contents moved to `.claude/` (plan and design doc now at `.claude/plan/`), replacing the Phase 0 location above | Keep all Claude Code material in one folder | Reviewer, 2026-12-12 |
