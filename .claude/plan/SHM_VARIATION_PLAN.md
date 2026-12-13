@@ -391,7 +391,7 @@ its numbers and verdict, the limit on what we can claim (§3), and every flag ra
 
 | Phase | Status | Reviewed |
 |---|---|---|
-| S0 Platform check | not started | |
+| S0 Platform check | passes on laptop 2 (Windows); **Mac run still needed** | |
 | S1 Ring | not started | |
 | S2 Node integration | not started | |
 | S3 Measurement tools | not started | |

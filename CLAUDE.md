@@ -44,7 +44,8 @@ or cite it unless something in the plan is truly unclear; where they differ, the
 
 ## Current status
 ### Shared-memory variation
-S0 (platform check) — in progress.
+S0 (platform check) — `tools/shm_check.py` passes on Windows, awaiting review. **It must also pass on the Mac before
+S1 starts.** Results: `.claude/execution/shm-notes.md`.
 
 ### Baseline (at `baseline-v3`, where this branch starts)
 Phase 0 (scaffold) — done and reviewed.
@@ -90,6 +91,7 @@ variation's in `.claude/execution/shm-notes.md` (and log its deviations in the v
 - LAN helper, every laptop: `python tools/lanrun.py agent --laptop N --allow <laptop 1 IP>`; then on laptop 1:
   `python tools/lanrun.py run --check`, `... run --session T1 ... T7`, `... run --scenario M1 M3 M5a M5b M6a`
 - Analyze one run's logs: `python tools/analyze.py <logs dir or logs.zip> [--offsets-before D --offsets-after D --ref-ip IP]`
+- Shared-memory platform check, once per OS: `python tools/shm_check.py`
 
 ## Layout
 See `.claude/plan/IMPLEMENTATION_PLAN.md` §4, plus `.claude/plan/SHM_VARIATION_PLAN.md` §5 for this branch. Do not
