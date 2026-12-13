@@ -396,7 +396,7 @@ its numbers and verdict, the limit on what we can claim (§3), and every flag ra
 | S0 Platform check | done: passes on laptop 2 (Windows) and the Mac | 2026-12-13 |
 | S1 Ring | done; its tests pass on Windows and the Mac | 2026-12-13 |
 | S2 Node integration | done; its tests pass on Windows and the Mac | 2026-12-13 |
-| S3 Measurement tools | done on Windows (225 tests pass, M4 and M7 dry runs good); **before `shm-v1`: full suite on the Mac** | 2026-12-13 |
+| S3 Measurement tools | done: 225 tests pass on Windows and the Mac, M4 and M7 dry runs good; tagged `shm-v1` (`97144e8`) | 2026-12-13 |
 | S4 Collect and report | blocked on the baseline dataset | |
 
 Deviations (append only):

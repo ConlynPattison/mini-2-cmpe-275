@@ -79,6 +79,8 @@ includes the case only a Mac can fail, a reader process deleting the ring when i
 
 ## S3: measurement tools
 
+**Full suite before tagging `shm-v1`:** 225 passed on Windows (457 s) and on the Mac (177 s), both at `97144e8`'s code.
+
 **Baseline metrics are unchanged.** 27 real M4 runs were analyzed with `baseline-v3`'s `analyze.py` and with this
 branch's. No existing value differed; the only differences were the new fields.
 

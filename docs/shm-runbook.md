@@ -103,9 +103,15 @@ laptops apart, and lists any unusable run as `PROBLEM`.
 
 ## Afterwards
 
-1. **Save the raw logs first.** Each run folder has a `logs.zip`; together they are about 150 MB. Git ignores them, so
-   **copy the complete `grpc/` and `shm/` folders to the team's shared storage** and keep them until the report is
-   graded. Every number can be recomputed from them, and nothing else can replace them.
+1. **Save the raw logs first.** Each run folder has a `logs.zip`; together they are about 150 MB, and git ignores them.
+   On every laptop that ran something (for the LAN part, laptop 1), copy the complete `grpc` and `shm` folders of
+   each scenario from `docs/results/measure/` to the **team's Google Drive folder**, one subfolder per laptop:
+   ```
+   shm-v1/laptop1/M4/grpc/...    shm-v1/laptop1/M4/shm/...
+   shm-v1/laptop2/M4/grpc/...    shm-v1/laptop2/M4/shm/...
+   ```
+   Check that the upload finished, and keep the files until the report is graded. Every number can be recomputed from
+   them, and nothing else can replace them.
 2. Commit the rest (`run.json`, `analysis.json`, the LAN runs' `env/` and `offsets/`) to `variation/shared-memory`,
    **never to `main`**. It is only a few MB.
 

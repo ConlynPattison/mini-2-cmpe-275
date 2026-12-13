@@ -51,8 +51,8 @@ S2 (into the node) — done and reviewed: `transport="shm"` in `mini2/node.py`, 
 `tests/test_shm_replication.py`; 207 tests pass on Windows (about 6 min).
 S3 (measurement tools) — done and reviewed: `--transport` in `tools/sweep.py` and `tools/lanrun.py`, scenario
 M7, transport metrics in `tools/analyze.py`, `tools/compare.py`, `docs/shm-runbook.md`, `tests/test_compare.py`; 225
-tests pass on Windows (about 8 min). S1 and S2 tests also pass on the Mac (47). **Next:** full suite on the Mac, then
-tag `shm-v1`. S4 (collect and report) waits for the baseline dataset.
+tests pass on Windows (about 8 min) and the Mac (about 3 min). Tagged `shm-v1` (`97144e8`): collect data from that tag.
+S4 (collect and report) waits for the baseline dataset. Follow `docs/shm-runbook.md`.
 Evidence: `.claude/execution/shm-notes.md`.
 
 ### Baseline (at `baseline-v3`, where this branch starts)
