@@ -334,6 +334,53 @@ def test_sync_push_cpu_throughput_and_discovery(tmp_path):
     assert d[B] == {"join_s": 0.3, "first_alive_s": 1.5} and d[A]["join_s"] is None
 
 
+def test_transport_split_sender_time_and_ring_events(tmp_path):
+    def push(t, peer, ms, via, entries=1, dropped=False):
+        return R(A, "push_send", t, peer=peer, entries=entries, ok=not dropped, dropped=dropped, ms=ms,
+                 bytes=10, via=via)
+
+    def ring(replica, t, state, peer=None, lost_bytes=0):
+        return R(replica, "ring", t, state=state, peer=peer, lost_bytes=lost_bytes)
+
+    recs = [start(A, 0.0, port=1), start(B, 0.2, port=2), start(C, 0.4, port=3)] + [
+        member(r, 1.0, p, "alive") for r in (A, B, C) for p in (A, B, C) if r != p] + [
+        ring(B, 0.3, "attached", A), ring(C, 0.9, "attached", A),
+        put(A, 2.0, "k", 1), {**apply(B, 2.002, "k", 1, A), "via": "shm"},
+        {**apply(C, 2.010, "k", 1, A), "via": "grpc"},
+        # One batch to three peers: a ring write for X and B (one cost, two lines) and a call to C.
+        push(2.001, X, 0.5, "shm"), push(2.001, B, 0.5, "shm"), push(2.001, C, 3.0, "grpc"),
+        # A batch of four writes over gRPC only: the calls add up. Then a dropped push, which costs nothing.
+        push(3.0, B, 2.0, "grpc", 4), push(3.0, C, 4.0, "grpc", 4), push(3.5, B, 0.0, "grpc", dropped=True),
+        ring(B, 3.0, "overrun", A, 700), ring(B, 3.1, "overrun", A, 300), ring(A, 3.2, "oversize"),
+        R(B, "sync", 3.05, peer=A, sent=1, received=1, applied=0, ok=True, ms=1.0, reason="overrun"),
+        R(C, "sync", 3.05, peer=A, sent=1, received=1, applied=0, ok=True, ms=1.0, reason="periodic"),
+        stop(A, 5.0), stop(B, 5.0), stop(C, 5.0)]
+    m = analyze.analyze(write_logs(tmp_path, recs))["metrics"]
+    by_via = m["delivery_latency"]["by_via"]
+    assert by_via["shm"]["same_host"]["p50_ms"] == pytest.approx(2.0)
+    assert by_via["grpc"]["same_host"]["p50_ms"] == pytest.approx(10.0)
+    assert m["delivery_latency"]["same_host"]["count"] == 2  # the overall figure still has both
+    assert (m["push_cost"]["by_via"]["shm"]["batches"], m["push_cost"]["by_via"]["grpc"]["dropped"]) == (2, 1)
+    assert m["sender_time"]["batches"] == 2 and m["sender_time"]["writes"] == 5
+    assert m["sender_time"]["per_batch_p50_ms"] == pytest.approx((3.5 + 6.0) / 2)
+    assert m["sender_time"]["per_write_mean_ms"] == pytest.approx(9.5 / 5)
+    assert m["syncs_by_reason"] == {"overrun": 1, "periodic": 1}
+    assert m["ring"] == {"overruns": 2, "lost_bytes": 1000, "oversize": 1, "failed": 0, "attached": 2,
+                         "attach_median_s": 0.3, "attach_max_s": 0.5}
+
+
+def test_logs_without_transport_fields_still_analyze(tmp_path):
+    recs = two_peers_alive() + [
+        put(A, 2.0, "k", 1), apply(B, 2.002, "k", 1, A),
+        R(A, "push_send", 2.001, peer=B, entries=1, ok=True, dropped=False, ms=0.5, bytes=10),
+        R(A, "sync", 2.5, peer=B, sent=1, received=1, applied=0, ok=True, ms=1.0),
+        stop(A, 3.0), stop(B, 3.0)]
+    m = analyze.analyze(write_logs(tmp_path, recs))["metrics"]
+    assert m["delivery_latency"]["by_via"] == m["push_cost"]["by_via"] == m["syncs_by_reason"] == {}
+    assert m["sender_time"]["per_write_mean_ms"] == 0.5  # baseline pushes are all gRPC
+    assert m["ring"]["overruns"] == 0 and m["ring"]["attach_median_s"] is None
+
+
 def test_percentile_interpolates_between_ranks():
     assert analyze.percentile([1, 2, 3, 4], 50) == 2.5
     assert analyze.percentile([10], 99) == 10

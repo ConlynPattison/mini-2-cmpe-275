@@ -382,6 +382,8 @@ its numbers and verdict, the limit on what we can claim (§3), and every flag ra
 - The UDP doorbell is part of this variation. Only the pure-UDP arm is out.
 - With the doorbell in, the "constant polling" arm proposed for M4 is dropped. It only existed to show what
   polling gave up.
+- This variation's raw logs (`logs.zip`, about 150 MB) are not committed. The team keeps them in shared storage; the
+  small result files are committed. The baseline's logs are not affected.
 
 **Still open:**
 
@@ -392,16 +394,17 @@ its numbers and verdict, the limit on what we can claim (§3), and every flag ra
 | Phase | Status | Reviewed |
 |---|---|---|
 | S0 Platform check | done: passes on laptop 2 (Windows) and the Mac | 2026-12-13 |
-| S1 Ring | done on Windows (179 tests pass); suite not yet run on the Mac | 2026-12-13 |
-| S2 Node integration | done on Windows (207 tests pass); suite not yet run on the Mac | 2026-12-13 |
-| S3 Measurement tools | not started | |
+| S1 Ring | done; its tests pass on Windows and the Mac | 2026-12-13 |
+| S2 Node integration | done; its tests pass on Windows and the Mac | 2026-12-13 |
+| S3 Measurement tools | done on Windows (225 tests pass, M4 and M7 dry runs good); **before `shm-v1`: full suite on the Mac** | 2026-12-13 |
 | S4 Collect and report | blocked on the baseline dataset | |
 
 Deviations (append only):
 
 | Phase | What changed from the plan | Why | Approved by |
 |---|---|---|---|
-| | | | |
+| S3 | `analyze.py` also reports `sender_time` (time the sender spends per batch and per write), not listed in §7.3 | H3 is about the sender's cost, and no listed metric can show it: `push_send.ms` is not comparable between transports (§6.6) | Reviewer, 2026-12-13 |
+| S3 | The LAN part may follow the baseline's LAN runs in the same sitting, before the rest of the baseline dataset is complete (§8, S4) | Sets up the network once. Nothing is compared until the baseline is complete | Reviewer, 2026-12-13 |
 
 Changes ported from `main`:
 

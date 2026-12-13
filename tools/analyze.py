@@ -6,6 +6,10 @@ JSON document with every metric plus the window, error bounds and flags used. A 
 printed to stdout. Metric definitions follow measurement plan §6.1 exactly; `tests/test_analyze.py`
 pins them, so change both together.
 
+For the shared-memory variation it also splits latency and push cost by transport, measures the sender's
+time per write, and counts ring events (shared-memory plan §7.3). Logs without those fields get empty
+values there, and all other metrics are unaffected.
+
 Time model (measurement plan §3):
 - comparisons between two events on the same host use `t_mono` (machine-wide on macOS and Windows);
 - comparisons across hosts use `t_wall` converted to the reference laptop's clock, with the offset
@@ -302,6 +306,10 @@ def analyze(logdir: str | Path, offsets_before: str | None = None, offsets_after
     metrics["sync_cost"] = sync_cost([r for r in everything if r["ev"] == "sync" and in_window(r)],
                                      first_w, last_w, w0, w1, flags)
     metrics["push_cost"] = push_cost([r for r in everything if r["ev"] == "push_send" and in_window(r)])
+    metrics["sender_time"] = sender_time(info, in_window)
+    metrics["syncs_by_reason"] = dict(Counter(r["reason"] for r in everything
+                                              if r["ev"] == "sync" and "reason" in r and in_window(r)))
+    metrics["ring"] = ring_events(info, everything, in_window)
     metrics["cpu"] = cpu_usage(info, in_window, last_w)
     metrics["map_growth"] = map_growth(info, in_window, w0)
     metrics["throughput"] = throughput(info)
@@ -386,8 +394,12 @@ def all_alive_time(ri: dict, others: set) -> float | None:
 
 
 def delivery_latency(info, win_writes, applied, held_max, delta) -> dict:
-    """Write-to-apply latency per receiving replica, split by host relation and source (§6.1)."""
+    """Write-to-apply latency per receiving replica, split by host relation and source (§6.1).
+
+    `by_via` covers only writes delivered by push, split again by the transport that brought them.
+    """
     groups = {"same_host": [], "cross_host": []}
+    by_via = defaultdict(lambda: {"same_host": [], "cross_host": []})
     by_source = Counter()
     superseded = missing = 0
     for w in win_writes:
@@ -396,8 +408,11 @@ def delivery_latency(info, win_writes, applied, held_max, delta) -> dict:
                 continue
             a = applied[rid].get(vkey(w))
             if a is not None:
-                groups["same_host" if ri["host"] == w["_host"] else "cross_host"].append(delta(w, a))
+                relation = "same_host" if ri["host"] == w["_host"] else "cross_host"
+                groups[relation].append(delta(w, a))
                 by_source[a["source"]] += 1
+                if "via" in a:
+                    by_via[a["via"]][relation].append(delta(w, a))
             elif held_max[rid].get(w["key"], LOW_VERSION) > version(w):
                 superseded += 1
             else:
@@ -410,7 +425,9 @@ def delivery_latency(info, win_writes, applied, held_max, delta) -> dict:
             "sync_share": round(by_source["sync"] / delivered, 4) if delivered else None,
             "delivered_by_supersession": {"count": superseded,
                                           "share": round(superseded / total, 4) if total else None},
-            "not_delivered_pairs": missing}
+            "not_delivered_pairs": missing,
+            "by_via": {via: {relation: summarize_seconds(values) for relation, values in rows.items()}
+                       for via, rows in sorted(by_via.items())}}
 
 
 def undelivered_writes(info, writes, applied, held_max, crashed) -> dict:
@@ -526,16 +543,67 @@ def sync_cost(syncs, first_w, last_w, w0, w1, flags) -> dict:
     return {"busy": _segment(busy, last_w - max(w0, first_w)), "quiet": _segment(quiet, w1 - last_w)}
 
 
-def push_cost(pushes) -> dict:
-    """Push batches: bytes, entries, ms, ok/failed/dropped counts (§6.1)."""
+def push_cost(pushes, split: bool = True) -> dict:
+    """Push batches: bytes, entries, ms, ok/failed/dropped counts (§6.1), and the same per transport.
+
+    There is one line per receiving peer. `ms` must not be compared between transports: for gRPC it
+    includes the receiver's merge, for the ring it does not. Use `sender_time` instead.
+    """
     sent = [r for r in pushes if not r["dropped"]]
     times = [r["ms"] for r in sent]
+    vias = sorted({r["via"] for r in pushes if "via" in r}) if split else []
+    by_via = {via: push_cost([r for r in pushes if r.get("via") == via], split=False) for via in vias}
     return {"batches": len(pushes), "ok": sum(1 for r in sent if r["ok"]),
             "failed": sum(1 for r in sent if not r["ok"]), "dropped": len(pushes) - len(sent),
             "bytes_total": sum(r.get("bytes", 0) for r in sent),
             "bytes_mean": round(statistics.mean(r.get("bytes", 0) for r in sent), 1) if sent else None,
             "entries_mean": round(statistics.mean(r["entries"] for r in sent), 2) if sent else None,
-            "ms_p50": percentile(times, 50), "ms_p95": percentile(times, 95)}
+            "ms_p50": percentile(times, 50), "ms_p95": percentile(times, 95),
+            **({"by_via": by_via} if split else {})}
+
+
+def sender_time(info, in_window) -> dict:
+    """How long the sender thread spends delivering each batch to all its peers (shared-memory plan, H3).
+
+    This is comparable between transports, unlike one push's `ms`. A gRPC batch costs the sum of its
+    calls, one per peer. A ring batch is written once, so its lines all carry the same time, which counts
+    once. The lines of one batch are consecutive, and a new batch starts when a peer comes up again.
+    Dropped pushes are left out.
+    """
+    batches = []  # [milliseconds, entries]
+    for ri in info.values():
+        peers, ring_counted = set(), False
+        for r in ri["records"]:
+            if r["ev"] != "push_send" or r["dropped"] or not in_window(r):
+                continue
+            if not peers or r["peer"] in peers:
+                batches.append([0.0, r["entries"]])
+                peers, ring_counted = set(), False
+            peers.add(r["peer"])
+            if r.get("via") != "shm" or not ring_counted:
+                batches[-1][0] += r["ms"]
+            ring_counted = ring_counted or r.get("via") == "shm"
+    writes = sum(entries for _, entries in batches)
+    times = [t for t, _ in batches]
+    return {"batches": len(batches), "writes": writes, "per_batch_p50_ms": percentile(times, 50),
+            "per_batch_p95_ms": percentile(times, 95),
+            "per_write_mean_ms": round(sum(times) / writes, 4) if writes else None}
+
+
+def ring_events(info, everything, in_window) -> dict:
+    """Overruns and other ring events in the window, and how long peers took to open each other's rings.
+
+    Attach time runs from the later of the two peers' starts and covers the whole log, because it is
+    usually over before the window begins.
+    """
+    states = Counter(r["state"] for r in everything if r["ev"] == "ring" and in_window(r))
+    attach = [r["t_mono"] - max(info[r["replica"]]["start"]["t_mono"], info[r["peer"]]["start"]["t_mono"])
+              for r in everything if r["ev"] == "ring" and r["state"] == "attached" and r["peer"] in info]
+    return {"overruns": states["overrun"],
+            "lost_bytes": sum(r["lost_bytes"] for r in everything if r["ev"] == "ring" and in_window(r)),
+            "oversize": states["oversize"], "failed": states["failed"], "attached": len(attach),
+            "attach_median_s": round(statistics.median(attach), 4) if attach else None,
+            "attach_max_s": round(max(attach), 4) if attach else None}
 
 
 def cpu_usage(info, in_window, last_w) -> dict:
@@ -743,6 +811,10 @@ def print_summary(result: dict) -> None:
                   f"p99={d['p99_ms']} ms max={d['max_ms']} ms")
     print(f"sync share {m['delivery_latency']['sync_share']}  "
           f"supersession {m['delivery_latency']['delivered_by_supersession']}")
+    if m["sender_time"]["writes"]:
+        print(f"sender: {m['sender_time']['per_write_mean_ms']} ms per write; pushes "
+              f"{ {via: c['batches'] for via, c in m['push_cost']['by_via'].items()} }; "
+              f"ring overruns {m['ring']['overruns']}")
     print(f"undelivered writes: {m['undelivered_writes']['count']}  "
           f"convergence: {m['convergence']['seconds']} s")
     s = m["stale_reads"]

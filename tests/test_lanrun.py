@@ -132,6 +132,30 @@ def test_join_and_discovery_runs(group, tmp_path, monkeypatch):
     assert "--workload" in peers[4]["command"] and "--workload" not in peers[5]["command"]
 
 
+def test_transport_arms_take_turns_and_start_matching_peers(group, tmp_path, monkeypatch):
+    set_flags(monkeypatch, "M1", SHORT)
+    assert lanrun.run_batch(group, [("M1", None, 1)], tmp_path, ["grpc", "shm"]) == 0
+    for arm in ("grpc", "shm"):
+        [run_dir] = (tmp_path / "measure" / "M1" / arm).iterdir()
+        peers = json.loads((run_dir / "lanrun.json").read_text(encoding="utf-8"))["peers"]
+        assert all(f"--transport {arm} " in p["command"] for p in peers)
+        assert json.loads((run_dir / "run.json").read_text(encoding="utf-8"))["arm"] == arm
+        pushes = json.loads((run_dir / "analysis.json").read_text(encoding="utf-8"))["metrics"]["push_cost"]
+        assert arm in pushes["by_via"]
+    order = sorted(d.name for d in (tmp_path / "measure" / "M1").glob("*/*"))
+    assert order[0] == next((tmp_path / "measure" / "M1" / "grpc").iterdir()).name
+
+
+def test_transport_is_refused_for_sessions_and_with_an_arm_name(capsys):
+    for wrong in (["--session", "T3", "--transport", "shm"],
+                  ["--scenario", "M1", "--transport", "shm", "--arm", "baseline"]):
+        with pytest.raises(SystemExit):
+            lanrun.main(["run", *wrong])
+    assert "--transport goes with --scenario" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="unknown transport"):
+        lanrun.op_start({}, {"run": {"kind": "M1", "repeat": 1, "transport": "udp"}, "index": 0})
+
+
 def test_failed_run_is_recorded_and_the_batch_continues(group, tmp_path, monkeypatch, capsys):
     set_flags(monkeypatch, "M1", [*SHORT, "--no-such-flag", "1"])  # every peer exits before READY
     set_flags(monkeypatch, "M5a", TIMING)

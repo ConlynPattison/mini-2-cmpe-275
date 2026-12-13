@@ -1,7 +1,7 @@
 """Run measurement scenarios and record each run in a uniform layout (measurement plan §6.2, §6.3).
 
 Three modes:
-- `--scenario M2|M3L|M4 [--repeats N] [--cell NAME ...]` runs single-laptop scenarios end to end:
+- `--scenario M2|M3L|M4|M7 [--repeats N] [--cell NAME ...]` runs single-laptop scenarios end to end:
   for every cell and repeat it starts the peers on 127.0.0.1, waits for the workload, checks
   convergence with status.py, stops the peers gracefully (REPL `quit`), writes `run.json`, runs
   analyze.py, and compresses the logs into `logs.zip`. A failed cell is recorded and the sweep
@@ -12,12 +12,17 @@ Three modes:
   and offsets the operators collected into DIR: writes `run.json`, runs analyze.py with the
   offsets, and compresses the logs.
 
-Scenario parameters live in SCENARIOS below and mirror measurement plan §7; they are frozen once
-collection starts.
+`--transport grpc shm` runs both arms of the shared-memory variation, taking turns within every cell and
+repeat so that heat and background load affect them equally (shared-memory plan §7.3). The arm is named
+after the transport, and an arm with such a name always runs with that transport.
+
+Scenario parameters live in SCENARIOS below and mirror measurement plan §7 and, for M7, shared-memory
+plan §7.2; they are frozen once collection starts.
 
 Examples:
     python tools/sweep.py --scenario M4 --repeats 3
     python tools/sweep.py --scenario M4 --repeats 1 --cell v64-b1-r10
+    python tools/sweep.py --scenario M7 --transport grpc shm
     python tools/sweep.py --env env/laptop1.json
     python tools/sweep.py --record M1 --repeat 1 --ref-ip 192.168.1.11 \\
         --run-dir docs/results/measure/M1/baseline/20261220-1400-M1-r1
@@ -39,6 +44,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 READY_TIMEOUT = 30.0
+TRANSPORTS = ("grpc", "shm")
+
+
+def transport_flags(arm: str) -> list[str]:
+    """Return the peer flags an arm needs: its transport if it is named after one, else none.
+
+    Tying the two together keeps a run from being stored under the wrong arm.
+    """
+    return ["--transport", arm] if arm in TRANSPORTS else []
 
 
 def m1_args() -> list[str]:
@@ -69,6 +83,15 @@ def m4_cells() -> list[dict]:
     return cells
 
 
+def m7_cells() -> list[dict]:
+    """Cells with 2, 4 or 6 peers on one laptop, all writing and reading (shared-memory plan §7.2)."""
+    return [{"name": f"p{count}-v{size}",
+             "peers": [["--workload", "random", "--rate", "50", "--value-size", str(size), "--keys", "100",
+                        "--read-rate", "50", "--duration", "20", "--linger", "5"]] * count,
+             "wait_for": list(range(count)), "timeout": 180}
+            for size in (64, 65536) for count in (2, 4, 6)]
+
+
 # Each local cell: peer argument lists (peer 0 is everyone's seed), the peers whose LINGER_DONE ends
 # the run, and a generous timeout. LAN scenarios list the per-role arguments for run.json only.
 SCENARIOS = {
@@ -80,6 +103,7 @@ SCENARIOS = {
         {"name": f"rate{r}", "peers": [m3_args(r)] * 3, "wait_for": [0, 1, 2], "timeout": 180}
         for r in (2, 10, 50)]},
     "M4": {"where": "local", "cells": m4_cells()},
+    "M7": {"where": "local", "cells": m7_cells()},
     "SMOKE": {"where": "local", "cells": [
         {"name": "tiny", "peers": [["--workload", "random", "--keys", "20", "--rate", "20",
                                     "--value-size", "100", "--duration", "1", "--linger", "1",
@@ -166,7 +190,10 @@ def wait_line(peer: dict, prefix: str, timeout: float) -> str | None:
 
 
 def run_cell(scenario: str, cell: dict, arm: str, repeat: int, out: Path) -> Path:
-    """Run one cell once and record it; returns the run folder."""
+    """Run one cell once and record it; returns the run folder.
+
+    If arm is the name of a transport, every peer runs with it.
+    """
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     run_dir = out / scenario / arm / f"{stamp}-{cell['name']}-r{repeat}"
     log_dir = run_dir / "logs"
@@ -176,7 +203,7 @@ def run_cell(scenario: str, cell: dict, arm: str, repeat: int, out: Path) -> Pat
               "started_at": time.time(), "environment": environment(), "peers": [], "errors": []}
     peers: list[dict] = []
     try:
-        for i, args in enumerate(cell["peers"]):
+        for i, args in enumerate([*args, *transport_flags(arm)] for args in cell["peers"]):
             seed_addr = peers[0]["address"] if peers else None
             peer = start_peer(i, args, log_dir, repeat * 100 + i, label, seed_addr)
             peers.append(peer)
@@ -257,7 +284,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Run and record mini2 measurement scenarios.")
     p.add_argument("--scenario", choices=[s for s, v in SCENARIOS.items() if v["where"] == "local"])
     p.add_argument("--cell", action="append", help="run only these cells (repeatable)")
-    p.add_argument("--arm", default="baseline")
+    p.add_argument("--arm", help="name of the arm, if not a transport (default: baseline)")
+    p.add_argument("--transport", nargs="+", choices=TRANSPORTS, metavar="NAME",
+                   help="grpc, shm or both: run these arms in turn")
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--out", default=str(ROOT / "docs" / "results" / "measure"))
     p.add_argument("--env", nargs="?", const="-", help="print (or write to FILE) this machine's environment")
@@ -267,6 +296,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--record-cell", help="--record: the cell name (M3: rate2, rate10, rate50)")
     p.add_argument("--ref-ip", help="--record: IP of the reference laptop")
     args = p.parse_args(argv)
+    if args.arm and args.transport:
+        p.error("--transport names the arms itself; do not combine it with --arm")
+    arms = args.transport or [args.arm or "baseline"]
 
     if args.env:
         text = json.dumps(environment(), indent=2) + "\n"
@@ -288,12 +320,12 @@ def main(argv: list[str] | None = None) -> int:
     cells = [c for c in SCENARIOS[args.scenario]["cells"] if not args.cell or c["name"] in args.cell]
     failures = 0
     for cell in cells:
-        for repeat in range(1, args.repeats + 1):
-            run_dir = run_cell(args.scenario, cell, args.arm, repeat, Path(args.out))
+        for repeat, arm in ((r, a) for r in range(1, args.repeats + 1) for a in arms):
+            run_dir = run_cell(args.scenario, cell, arm, repeat, Path(args.out))
             rec = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
             ok = not rec["errors"] and rec.get("converged") and rec.get("analysis_ok")
             failures += 0 if ok else 1
-            print(f"{'OK  ' if ok else 'FAIL'} {args.scenario} {cell['name']} r{repeat} -> {run_dir}"
+            print(f"{'OK  ' if ok else 'FAIL'} {args.scenario} {cell['name']} r{repeat} {arm} -> {run_dir}"
                   + ("" if ok else f"  {rec['errors']}"), flush=True)
     return 0 if failures == 0 else 1
 

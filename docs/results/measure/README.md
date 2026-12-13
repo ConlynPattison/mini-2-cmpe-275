@@ -18,7 +18,9 @@ docs/results/measure/
     SUMMARY.md          # headline numbers: median and min-max range across repeats
 ```
 
-- `<scenario>`: M1–M6 (LAN) and M2, M3L, M4 (local). `<arm>`: `baseline`, later one per variation.
+- `<scenario>`: M1–M6 (LAN) and M2, M3L, M4, M7 (local). `<arm>`: `baseline`; for the shared-memory variation
+  `grpc` (its control) and `shm`. `tools/compare.py grpc shm` compares two arms (`docs/shm-runbook.md`).
+- The `grpc` and `shm` arms' `logs.zip` files are not in git (`.gitignore`); the team keeps them in shared storage.
 - Local runs are named by `tools/sweep.py` with the cell name (for example
   `20261220-140312-v1024-b1-r100-r2`); LAN runs use the label (for example `20261220-1400-M6b-r1`).
 

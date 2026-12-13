@@ -48,7 +48,11 @@ S0 (platform check) — done: `tools/shm_check.py` passes on Windows and the Mac
 S1 (the ring) — done and reviewed: `mini2/ring.py`, `tests/test_ring.py`; 179 tests pass on Windows (about
 6 min).
 S2 (into the node) — done and reviewed: `transport="shm"` in `mini2/node.py`, `--transport` in `peer.py`,
-`tests/test_shm_replication.py`; 207 tests pass on Windows (about 6 min). S3 (measurement tools) in progress.
+`tests/test_shm_replication.py`; 207 tests pass on Windows (about 6 min).
+S3 (measurement tools) — done and reviewed: `--transport` in `tools/sweep.py` and `tools/lanrun.py`, scenario
+M7, transport metrics in `tools/analyze.py`, `tools/compare.py`, `docs/shm-runbook.md`, `tests/test_compare.py`; 225
+tests pass on Windows (about 8 min). S1 and S2 tests also pass on the Mac (47). **Next:** full suite on the Mac, then
+tag `shm-v1`. S4 (collect and report) waits for the baseline dataset.
 Evidence: `.claude/execution/shm-notes.md`.
 
 ### Baseline (at `baseline-v3`, where this branch starts)
@@ -96,6 +100,8 @@ variation's in `.claude/execution/shm-notes.md` (and log its deviations in the v
   `python tools/lanrun.py run --check`, `... run --session T1 ... T7`, `... run --scenario M1 M3 M5a M5b M6a`
 - Analyze one run's logs: `python tools/analyze.py <logs dir or logs.zip> [--offsets-before D --offsets-after D --ref-ip IP]`
 - Push through shared memory on one laptop: `python peer.py --transport shm ...` (default `grpc`)
+- Both transports in turn: `python tools/sweep.py --scenario M3L|M4|M7 --transport grpc shm`, and
+  `python tools/lanrun.py run --scenario M1 M6a --transport grpc shm`; then `python tools/compare.py grpc shm`
 - Shared-memory platform check, once per OS: `python tools/shm_check.py`
 
 ## Layout
@@ -130,6 +136,8 @@ Claude Code working material (plan, skills, and the `design/`, `docs/`, `executi
 - Measurement: once collection starts, scenario parameters (`tools/sweep.py` SCENARIOS and the
   measurement runbook) are frozen; variations must reuse them unchanged. Op-log event and field names
   are parsed by `tools/analyze.py`; add fields, never rename them.
+- `push_send.ms` must not be compared between transports; use `sender_time` (per write) and delivery latency.
+- Compare arms only with `tools/compare.py`: ranges must not overlap, at least 3 runs each, laptops kept apart.
 - `os.times()` CPU on Windows advances in ~15.6 ms ticks; CPU rates need intervals of a second or more.
 - LAN scenarios except M6b must be run with `tools/lanrun.py` in every arm; do not mix in hand-started runs (D16).
 - Ring header words: only through `memoryview.cast("Q")`, only by the ring's owner, in the order plan §6.1 gives.

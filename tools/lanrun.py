@@ -20,6 +20,7 @@ Examples:
     python tools/lanrun.py run --session T1 T2 T3 T4 T5 T6 T7
     python tools/lanrun.py run --scenario M1 M3 M5a M5b M6a
     python tools/lanrun.py run --scenario M3 --cell rate10 --repeat 2
+    python tools/lanrun.py run --scenario M1 M6a --transport grpc shm
 """
 import argparse
 import base64
@@ -184,6 +185,8 @@ def op_start(state: dict, req: dict) -> dict:
     run, index, restart = req["run"], req["index"], bool(req.get("restart"))
     if run["kind"] not in {*SESSIONS, *REPEATS, "probe"}:
         raise ValueError(f"unknown scenario {run['kind']!r}")
+    if run.get("transport") not in (None, *sweep.TRANSPORTS):
+        raise ValueError(f"unknown transport {run['transport']!r}")
     addresses = run_peers(run, state["hosts"], state["probe_hosts"])
     if not isinstance(index, int) or not 0 <= index < len(addresses) or index % 3 + 1 != state["laptop"]:
         raise ValueError(f"peer {index} does not belong to laptop {state['laptop']}")
@@ -191,7 +194,7 @@ def op_start(state: dict, req: dict) -> dict:
     ip, port = addresses[index].rsplit(":", 1)
     cmd = [sys.executable, str(ROOT / "peer.py"), "--port", port, "--advertise", addresses[index],
            "--seeds", ",".join(addresses), "--log-dir", str(log_folder(state, run)),
-           "--run-label", run_label(run), *flags]
+           "--run-label", run_label(run), *flags, *sweep.transport_flags(run.get("transport"))]
     if run["kind"] in REPEATS:
         cmd += ["--seed", str(run["repeat"] * 100 + index)]
     if ip.startswith("127."):
@@ -601,11 +604,15 @@ def play_scenario(group: dict, run: dict, record: dict) -> None:
 def run_scenario(group: dict, kind: str, cell: str | None, repeat: int, out: Path, arm: str) -> bool:
     """Run one repeat of one scenario, store it like a hand-collected run, and return True if it is good.
 
+    If arm is the name of a transport, every peer runs with it, as in sweep.py.
+
     A failure never discards anything: the logs that exist are collected and the errors are written to
     `run.json`.
     """
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     run = {"kind": kind, "cell": cell, "repeat": repeat, "stamp": stamp}
+    if arm in sweep.TRANSPORTS:
+        run["transport"] = arm
     run_dir = out / "measure" / kind / arm / f"{stamp}-{run_label(run)}"
     (run_dir / "env").mkdir(parents=True)
     record = {"run": run, "started_at": time.time(), "peers": [], "errors": [], "converged": None,
@@ -794,14 +801,18 @@ def run_session(group: dict, kind: str, out: Path) -> bool:
     return good
 
 
-def run_batch(group: dict, jobs: list, out: Path, arm: str) -> int:
+def run_batch(group: dict, jobs: list, out: Path, arm: str | list[str]) -> int:
     """Run (kind, cell, repeat) jobs in order and return how many failed.
+
+    With a list of arms, every scenario job runs once per arm, taking turns.
 
     A failed run does not stop the batch, but an agent that no longer answers does: every later run
     would fail the same way.
     """
     failures = 0
-    for done, (kind, cell, repeat) in enumerate(jobs, 1):
+    arms = [arm] if isinstance(arm, str) else arm
+    runs = [(*job, a) for job in jobs for a in (arms[:1] if job[0] in SESSIONS else arms)]
+    for done, (kind, cell, repeat, arm) in enumerate(runs, 1):
         good = (run_session(group, kind, out) if kind in SESSIONS
                 else run_scenario(group, kind, cell, repeat, out, arm))
         if good:
@@ -810,8 +821,8 @@ def run_batch(group: dict, jobs: list, out: Path, arm: str) -> int:
         try:
             reset_all(group)
         except (RuntimeError, ConnectionError) as exc:
-            print(f"STOPPED: {exc}. {len(jobs) - done} run(s) not started.", flush=True)
-            return failures + len(jobs) - done
+            print(f"STOPPED: {exc}. {len(runs) - done} run(s) not started.", flush=True)
+            return failures + len(runs) - done
     return failures
 
 
@@ -840,12 +851,16 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--cell", action="append", help="M3: run only these cells (repeatable)")
     run.add_argument("--repeats", type=int, help="repeats per cell (default: the measurement plan's)")
     run.add_argument("--repeat", type=int, help="run only this repeat number, to redo a failed run")
-    run.add_argument("--arm", default="baseline")
+    run.add_argument("--arm", help="name of the arm, if not a transport (default: baseline)")
+    run.add_argument("--transport", nargs="+", choices=sweep.TRANSPORTS, metavar="NAME",
+                     help="scenarios only: grpc, shm or both; run these arms in turn")
     run.add_argument("--out", default=str(ROOT / "docs" / "results"))
     for mode in (agent, run):
         mode.add_argument("--hosts", default=str(ROOT / "hosts.txt"))
         mode.add_argument("--probe-hosts", default=str(ROOT / "hosts-probe.txt"))
     args = p.parse_args(argv)
+    if args.mode == "run" and args.transport and (args.arm or not args.scenario):
+        p.error("--transport goes with --scenario, and names the arms itself, so not with --arm")
 
     hosts, probe_hosts = netcheck.read_hosts(args.hosts), netcheck.read_hosts(args.probe_hosts)
     ips = [a.rsplit(":", 1)[0] for a in hosts]
@@ -892,8 +907,10 @@ def main(argv: list[str] | None = None) -> int:
     print("all three laptops are ready", flush=True)
     if args.check:
         return 0
-    failures = run_batch(group, jobs, Path(args.out), args.arm)
-    print(f"{len(jobs) - failures} of {len(jobs)} runs good", flush=True)
+    arms = args.transport or [args.arm or "baseline"]
+    failures = run_batch(group, jobs, Path(args.out), arms)
+    total = len(jobs) * (len(arms) if args.scenario else 1)
+    print(f"{total - failures} of {total} runs good", flush=True)
     return 0 if failures == 0 else 1
 
 

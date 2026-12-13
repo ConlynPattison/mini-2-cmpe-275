@@ -74,6 +74,42 @@ works with merging and logging in place:
 - The first 0.2 s of each shm run still used gRPC, until the peers had opened each other's rings.
 - "Sender, per push" is not comparable between the two (plan §6.6): gRPC waits for the receiver's merge.
 
+**Mac (2026-12-13):** `tests/test_ring.py` and `tests/test_shm_replication.py` pass there too (47 passed, 32 s). That
+includes the case only a Mac can fail, a reader process deleting the ring when it exits.
+
+## S3: measurement tools
+
+**Baseline metrics are unchanged.** 27 real M4 runs were analyzed with `baseline-v3`'s `analyze.py` and with this
+branch's. No existing value differed; the only differences were the new fields.
+
+**Dry run** on laptop 2: every M4 and M7 cell once with each transport, 42 runs, uncommitted code. All converged, with no
+undelivered write, no flag and no overrun. **Not results:** one run per cell, so `compare.py` gives no verdict.
+
+| Cell | Delivery p50, gRPC / shm (ms) | p99 (ms) | Sender time per write (ms) | Stale reads (%) | CPU (cores) |
+|---|---|---|---|---|---|
+| M4 64 B, 100/s | 0.51 / 0.21 | 0.8 / 0.7 | 0.68 / 0.07 | 0.0 / 0.1 | 0.02 / 0.00 |
+| M4 8 KB, 1,000/s | 0.34 / 0.15 | 2.9 / 0.6 | 0.52 / 0.05 | 0.6 / 0.4 | 0.14 / 0.04 |
+| M4 64 KB, 1,000/s | 0.42 / 0.19 | 56 / 15 | 0.60 / 0.07 | 2.3 / 0.7 | 0.34 / 0.15 |
+| M4 1 MB batch, 100/s | 4.0 / 1.6 | 68 / 21 | 0.34 / 0.06 | 9.1 / 3.3 | 0.63 / 0.32 |
+| M4 1 MB batch, 1,000/s (overload) | 18 / 1.8 | 303 / 19 | 0.28 / 0.06 | 53 / 5.7 | 0.90 / 0.65 |
+| M7 2 peers, 64 B | 0.52 / 0.21 | 0.8 / 0.3 | 0.69 / 0.06 | 0.1 / 0.0 | 0.02 / 0.00 |
+| M7 4 peers, 64 B | 1.09 / 0.23 | 2.4 / 0.4 | 1.75 / 0.12 | 0.1 / 0.0 | 0.10 / 0.00 |
+| M7 6 peers, 64 B | 1.53 / 0.22 | 3.4 / 0.4 | 2.65 / 0.13 | 0.2 / 0.0 | 0.18 / 0.00 |
+| M7 2 peers, 64 KB | 0.71 / 0.36 | 35 / 12 | 1.62 / 0.11 | 0.1 / 0.0 | 0.11 / 0.07 |
+| M7 4 peers, 64 KB | 1.34 / 0.35 | 40 / 13 | 3.67 / 0.18 | 0.4 / 0.0 | 0.19 / 0.07 |
+| M7 6 peers, 64 KB | 2.25 / 0.40 | 48 / 15 | 6.06 / 0.25 | 1.1 / 0.1 | 0.31 / 0.09 |
+
+- **M7 shows what it was added for.** With gRPC, delivery and sender time grow with every peer, because the calls are
+  made one after another. With the ring, delivery stays flat.
+- **H5 is in doubt:** even the overloaded cell overran nobody (also seen in S2).
+- In two M7 cells up to 0.12% of deliveries in the window still used gRPC: the window opens when the peers see each
+  other, and the last ring can be opened a moment later. p99 was the same without them.
+- **Size:** one repeat of M4 and M7 with both transports is 25 MB, almost all of it `logs.zip`. The full set (3 repeats,
+  2 laptops) would be about 150 MB.
+
+**How `sender_time` is computed.** A gRPC batch costs the sum of its calls, one per peer. A ring batch is written once, and
+its log lines all repeat that one time, so it counts once. A test pins this, including a batch that uses both.
+
 ## Platform findings
 
 - **SF1. Windows: never receive on the socket that sends doorbells.** After sending to a port that had just
@@ -93,6 +129,10 @@ works with merging and logging in place:
 - **An unreadable ring** is given up for good, and the reader also asks for a sync with that peer (logged with
   `reason="overrun"`), since it cannot know what it missed.
 - **`via` and `reason` are logged with `transport="grpc"` too**, so both arms write the same fields.
+- **An arm named `grpc` or `shm` always runs with that transport**, in `sweep.py` and `lanrun.py`, even if it is given with
+  `--arm`. A run can then never be stored under the wrong transport.
+- **`compare.py` also refuses a verdict for fewer than three good runs**, and leaves out runs that failed, did not
+  converge, or lost a write of a live peer. Plan §7.4 only gives the overlap rule and "correctness first".
 - The baseline replication tests are reused as they are, by changing the helpers' default transport. "Another laptop"
   is simulated by advertising `localhost` instead of `127.0.0.1`: reachable, but a different address.
 
