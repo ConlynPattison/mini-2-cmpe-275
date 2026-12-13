@@ -6,9 +6,13 @@ Writes apply locally, are pushed to all live peers, and are repaired by periodic
 Conflicts resolve by last-writer-wins on `(Lamport ts, replica id)`. Membership is a gossip
 heartbeat table with a seed list. There is no leader. Consistency is eventual.
 
-**`.claude/plan/IMPLEMENTATION_PLAN.md` is the spec** for Phases 0–5, and
-**`.claude/plan/MEASUREMENT_PLAN.md`** for Phase 6. Read the relevant one before every phase. Build the
-baseline only: no variations, no spreadsheet app.
+**This branch is `variation/shared-memory`. Its spec is `.claude/plan/SHM_VARIATION_PLAN.md`**: pushes between
+peers on the same laptop go through a shared-memory ring instead of gRPC; nothing else changes. Reread it from
+disk before every phase. This branch is never merged into `main`; fixes on `main` are ported here by hand (its §9).
+
+The baseline it builds on is specified by `.claude/plan/IMPLEMENTATION_PLAN.md` (Phases 0–5) and
+`.claude/plan/MEASUREMENT_PLAN.md` (Phase 6); both still apply to everything the variation does not change.
+Build only this variation: no doorbell or other UDP path, no other variation, no spreadsheet app.
 
 `.claude/plan/Mini 2 Baseline Design.md` is the design doc behind the plan (the *why*). Do not consult
 or cite it unless something in the plan is truly unclear; where they differ, the plan wins.
@@ -21,7 +25,8 @@ or cite it unless something in the plan is truly unclear; where they differ, the
   - deviations;
   - open questions.
   Wait for the reviewer before starting the next phase.
-- Follow the plan exactly. If it is wrong or unclear, ask. Log any unavoidable deviation in the plan's §9.
+- Follow the plan exactly. If it is wrong or unclear, ask. Log any unavoidable deviation in the
+  variation plan's §11.
 - Keep it simple:
   - use only the classes the plan names;
   - no base classes, factories, registries, config objects, or asyncio;
@@ -37,6 +42,10 @@ or cite it unless something in the plan is truly unclear; where they differ, the
 - Update this file at the end of each phase.
 
 ## Current status
+### Shared-memory variation
+S0 (platform check) — in progress.
+
+### Baseline (at `baseline-v3`, where this branch starts)
 Phase 0 (scaffold) — done and reviewed.
 Phase 1 (store) — done and reviewed. `mini2/store.py`, `tests/test_store.py`,
 `tests/test_store_properties.py`; 72 tests pass.
@@ -62,8 +71,8 @@ LAN helper (D16) — built 2026-12-12: `tools/lanrun.py`, `tests/test_lanrun.py`
 `.claude/plan/LAN_HELPER_DESIGN.md`; 160 tests pass on the Mac (about 2 min). Before the LAN sessions: run the
 suite on Windows, then tag `baseline-v3`.
 
-Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;
-add to it whenever the implementation departs from or interprets the plan (and log deviations in §9).
+Baseline deviations and interpretations, with evidence, are in `.claude/execution/deviations.md`. Record this
+variation's in `.claude/execution/shm-notes.md` (and log its deviations in the variation plan's §11).
 
 ## Commands
 - Create venv (macOS): `python3.13 -m venv .venv && source .venv/bin/activate`
@@ -82,7 +91,8 @@ add to it whenever the implementation departs from or interprets the plan (and l
 - Analyze one run's logs: `python tools/analyze.py <logs dir or logs.zip> [--offsets-before D --offsets-after D --ref-ip IP]`
 
 ## Layout
-See `.claude/plan/IMPLEMENTATION_PLAN.md` §4. Do not add modules without asking.
+See `.claude/plan/IMPLEMENTATION_PLAN.md` §4, plus `.claude/plan/SHM_VARIATION_PLAN.md` §5 for this branch. Do not
+add modules without asking.
 The plan and design doc live in `.claude/plan/`, not at the repo root as §4 shows (reviewer decision).
 Claude Code working material (plan, skills, and the `design/`, `docs/`, `execution/` folders) lives under `.claude/`.
 
