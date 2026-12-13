@@ -44,8 +44,10 @@ or cite it unless something in the plan is truly unclear; where they differ, the
 
 ## Current status
 ### Shared-memory variation
-S0 (platform check) — `tools/shm_check.py` passes on Windows, awaiting review. **It must also pass on the Mac before
-S1 starts.** Results: `.claude/execution/shm-notes.md`.
+S0 (platform check) — done: `tools/shm_check.py` passes on Windows and the Mac.
+S1 (the ring) — done and reviewed: `mini2/ring.py`, `tests/test_ring.py`; 179 tests pass on Windows (about
+6 min). S2 (into the node) in progress.
+Evidence: `.claude/execution/shm-notes.md`.
 
 ### Baseline (at `baseline-v3`, where this branch starts)
 Phase 0 (scaffold) — done and reviewed.
@@ -127,4 +129,6 @@ Claude Code working material (plan, skills, and the `design/`, `docs/`, `executi
   are parsed by `tools/analyze.py`; add fields, never rename them.
 - `os.times()` CPU on Windows advances in ~15.6 ms ticks; CPU rates need intervals of a second or more.
 - LAN scenarios except M6b must be run with `tools/lanrun.py` in every arm; do not mix in hand-started runs (D16).
+- Ring header words: only through `memoryview.cast("Q")`, only by the ring's owner, in the order plan §6.1 gives.
+  `RingReader.read()` must re-check `reserved` after copying. Never reorder or "simplify" these.
 - With the REPL on, `peer.py` runs the workload in a thread (D8), so `mark`/`crash` work mid-workload.
