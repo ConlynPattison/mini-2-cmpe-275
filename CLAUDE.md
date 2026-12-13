@@ -52,7 +52,8 @@ S2 (into the node) — done and reviewed: `transport="shm"` in `mini2/node.py`, 
 S3 (measurement tools) — done and reviewed: `--transport` in `tools/sweep.py` and `tools/lanrun.py`, scenario
 M7, transport metrics in `tools/analyze.py`, `tools/compare.py`, `docs/shm-runbook.md`, `tests/test_compare.py`; 225
 tests pass on Windows (about 8 min) and the Mac (about 3 min). Tagged `shm-v1` (`97144e8`): collect data from that tag.
-S4 (collect and report) waits for the baseline dataset. Follow `docs/shm-runbook.md`.
+S4 (collect and report) waits for the baseline dataset. Follow `docs/shm-runbook.md`. Laptop 2 runs a reduced set:
+six M4 cells, all of M7, no M3L (plan §7.2, §11).
 Evidence: `.claude/execution/shm-notes.md`.
 
 ### Baseline (at `baseline-v3`, where this branch starts)

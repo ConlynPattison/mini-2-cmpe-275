@@ -282,6 +282,16 @@ Existing scenarios keep their exact parameters.
 | M1 steady state | LAN | `grpc`, `shm` | H4; a mix of local and remote peers |
 | M6a crash | LAN | `grpc`, `shm` | Detection time and writes lost in a crash |
 
+**Reduced on laptop 2 (2026-12-13, §11).** To save time, laptop 2 skips M3L and runs six of M4's 15 cells:
+
+| Cells | Answers |
+|---|---|
+| `v64-b1-r100`, `v1024-b1-r100`, `v8192-b1-r100`, `v65536-b1-r100` | H1 |
+| `v65536-b16-r10` | H2 |
+| `v65536-b1-r1000` | H5 |
+
+It still runs all of M7 (H3), with both transports and three repeats everywhere. The Mac runs all of M4 and M7.
+
 M2, M3, M5 and M6b are skipped: they exercise sync, discovery or the network, not local pushes.
 
 **M7.** 2, 4 or 6 peers on one laptop. Every peer writes **and** reads: `random`, rate 50, value size 64 or
@@ -405,6 +415,7 @@ Deviations (append only):
 |---|---|---|---|
 | S3 | `analyze.py` also reports `sender_time` (time the sender spends per batch and per write), not listed in §7.3 | H3 is about the sender's cost, and no listed metric can show it: `push_send.ms` is not comparable between transports (§6.6) | Reviewer, 2026-12-13 |
 | S3 | The LAN part may follow the baseline's LAN runs in the same sitting, before the rest of the baseline dataset is complete (§8, S4) | Sets up the network once. Nothing is compared until the baseline is complete | Reviewer, 2026-12-13 |
+| S4 | Laptop 2 runs six of M4's 15 cells and no M3L (§7.2): 72 runs, about 33 minutes, instead of 144 and about 80. The cells were chosen before data collection began, when only dry runs existed | Not enough time on laptop 2. Every hypothesis is still tested on Windows. Lost: whether faster delivery changes concurrent overwrites (M3L), and how the other write rates behave on Windows | Reviewer, 2026-12-13 |
 
 Changes ported from `main`:
 

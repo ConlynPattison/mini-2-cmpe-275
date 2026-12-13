@@ -4,13 +4,14 @@ This collects the data that compares shared memory with gRPC for pushes between 
 Every scenario runs with both transports, taking turns automatically. Everything is scripted: nobody starts peers
 or copies LAN logs by hand, and no cable has to be pulled.
 
-The plan behind it is `.claude/plan/SHM_VARIATION_PLAN.md`.
+The plan behind it is `.claude/plan/SHM_VARIATION_PLAN.md`. Laptop 2 runs a reduced set to save time: six M4 cells
+and no M3L (plan §7.2 and §11). The copy of this page inside the `shm-v1` tag still shows the full set; this one wins.
 
 | Scenario | Where | Runs | Time |
 |---|---|---|---|
-| M4 transport sweep | laptop 1 (Mac) and laptop 2 | 90 on each | ~45 min on each, unattended |
-| M7 peers per laptop | laptop 1 (Mac) and laptop 2 | 36 on each | ~20 min on each, unattended |
-| M3L contention | laptop 2 | 18 | ~25 min, unattended |
+| M4 transport sweep | laptop 1 (Mac): all 15 cells | 90 | ~40 min, unattended |
+| M4 transport sweep | laptop 2: six cells | 36 | ~16 min, unattended |
+| M7 peers per laptop | laptop 1 (Mac) and laptop 2 | 36 on each | ~17 min on each, unattended |
 | M1 and M6a | all three, over the LAN | 12 | ~35 min |
 
 **To set up the network only once,** do the LAN part right after the baseline's LAN runs, in the same sitting. Finish the
@@ -33,17 +34,18 @@ other time.
 
 ## Step 1: one laptop at a time
 
-On laptop 1 **and** laptop 2:
+On laptop 1 (Mac):
 
 ```bash
 python tools/sweep.py --scenario M4 --transport grpc shm
 python tools/sweep.py --scenario M7 --transport grpc shm
 ```
 
-On laptop 2 only:
+On laptop 2, which must be the same computer that ran the baseline's M4 (the first command is one line):
 
 ```bash
-python tools/sweep.py --scenario M3L --transport grpc shm
+python tools/sweep.py --scenario M4 --transport grpc shm --cell v64-b1-r100 --cell v1024-b1-r100 --cell v8192-b1-r100 --cell v65536-b1-r100 --cell v65536-b16-r10 --cell v65536-b1-r1000
+python tools/sweep.py --scenario M7 --transport grpc shm
 ```
 
 Leave the laptop alone while a command runs. Each run prints `OK` or `FAIL`. The 1 MB cells at 1,000 per second
