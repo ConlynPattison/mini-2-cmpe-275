@@ -1,8 +1,10 @@
 """Property tests (plan phase 1): the LWW map is a state-based CRDT.
 
 Merge must be commutative, associative and idempotent, and stores that have all seen each other must
-end with identical maps and counters, whatever the order of writes and merges.
+end with identical maps and counters, whatever the order of writes and merges. The cached digest of
+Variation 1 (V1 plan §5) must always equal a from-scratch hash of the current map.
 """
+import hashlib
 import json
 
 from hypothesis import given, settings, strategies as st
@@ -152,3 +154,42 @@ def test_counter_equals_true_total_after_full_merge(sc):
     for i, j in final_pairs:
         stores[i].merge(stores[j].snapshot())
     assert [s.counter("c") for s in stores] == [total] * n
+
+
+def scratch_hash(s: Store) -> bytes:
+    """Hash s's snapshot from scratch in the plan §6.1 format, independently of the store's cache."""
+    h = hashlib.sha256()
+    snap = s.snapshot()
+    for key in sorted(snap):
+        e = snap[key]
+        row = [key, e.ts, e.replica, None if e.value is None else e.value.hex()]
+        h.update(json.dumps(row, separators=(",", ":")).encode("ascii") + b"\n")
+    return h.digest()
+
+
+digest_ops = st.lists(st.one_of(
+    st.tuples(st.just("put"), st.sampled_from(KEYS), st.integers(-100, 100)),
+    st.tuples(st.just("del"), st.sampled_from(KEYS)),
+    st.tuples(st.just("incr"), st.integers(-5, 5)),
+    st.tuples(st.just("merge"), entry_maps),
+    st.tuples(st.just("digest"),),
+), max_size=40)
+
+
+@settings(deadline=None)
+@given(digest_ops)
+def test_digest_always_equals_a_from_scratch_hash(ops):
+    s = Store("self")  # not in REPLICAS, so local writes never reuse a generated version
+    for op in ops:
+        if op[0] == "put":
+            s.put(op[1], op[2])
+        elif op[0] == "del":
+            s.delete(op[1])
+        elif op[0] == "incr":
+            s.incr("c", op[1])
+        elif op[0] == "merge":
+            s.merge(op[1])
+        else:
+            assert s.digest() == scratch_hash(s)
+    assert s.digest() == scratch_hash(s)
+    assert s.state_hash() == scratch_hash(s).hex()

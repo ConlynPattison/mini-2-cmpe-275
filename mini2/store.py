@@ -61,13 +61,28 @@ def _check_element(element) -> None:
         raise ValueError(f"set element must be a non-empty str, got {element!r}")
 
 
+def _hash_entries(snapshot: dict[str, Entry]) -> bytes:
+    """Return the SHA-256 of snapshot in the plan §6.1 byte format.
+
+    One ASCII JSON line `[key, ts, replica, hex value or null]` per entry, sorted by key. The format
+    is fixed: peers and tools compare these hashes across versions of the code.
+    """
+    h = hashlib.sha256()
+    for key in sorted(snapshot):
+        e = snapshot[key]
+        row = [key, e.ts, e.replica, None if e.value is None else e.value.hex()]
+        h.update(json.dumps(row, separators=(",", ":"), ensure_ascii=True).encode("ascii") + b"\n")
+    return h.digest()
+
+
 class Store:
     """The local copy of the LWW map, with its Lamport clock.
 
-    One `threading.Lock` guards both the entries and `clock`, so a local write's version and its
-    stored entry are always assigned together. Every method takes the lock itself and makes no
-    calls out, so it is safe to call from any thread (application, gRPC handler, sender, sync or
-    heartbeat) but must not be called while already holding this store's lock.
+    One `threading.Lock` guards the entries, `clock` and the digest cache (`_gen`, `_digest_cache`,
+    `_digest_gen`), so a local write's version and its stored entry are always assigned together.
+    Every method takes the lock itself and makes no calls out, so it is safe to call from any thread
+    (application, gRPC handler, sender, sync or heartbeat) but must not be called while already
+    holding this store's lock.
 
     `clock` is public for status reporting; read it under the lock when exactness matters.
     """
@@ -77,12 +92,18 @@ class Store:
         self.clock = 0
         self._entries: dict[str, Entry] = {}
         self._lock = threading.Lock()
+        # Digest cache (V1 plan §5): _gen counts changes to _entries; the cache is valid only while
+        # _digest_gen == _gen.
+        self._gen = 0
+        self._digest_cache: bytes | None = None
+        self._digest_gen = 0
 
     def _write(self, key: str, data: bytes | None) -> Entry:
         """Store data under key with the next local version. The caller must hold the lock."""
         self.clock += 1
         entry = Entry(data, self.clock, self.replica_id)
         self._entries[key] = entry
+        self._gen += 1
         return entry
 
     def _scan(self, prefix: str) -> dict[str, Entry]:
@@ -157,6 +178,9 @@ class Store:
                     changed.append(key)
                 if entry.ts > self.clock:
                     self.clock = entry.ts
+            # A merge that changes nothing (a duplicate push, a sync with an equal map) keeps the cache.
+            if changed:
+                self._gen += 1
         return changed
 
     def snapshot(self) -> dict[str, Entry]:
@@ -167,20 +191,37 @@ class Store:
         with self._lock:
             return dict(self._entries)
 
-    def state_hash(self) -> str:
-        """Return a SHA-256 hex digest of the whole map, including versions and tombstones.
+    def digest(self) -> bytes:
+        """Return the 32-byte SHA-256 state hash, recomputing it only if the map changed since the last call.
 
-        The byte format is fixed by plan §6.1 (sorted keys, one ASCII JSON line per entry), so
-        identical maps hash identically on every peer and OS. Tools compare these hashes to decide
+        The hash covers every key, version and tombstone in the byte format fixed by plan §6.1, so
+        identical maps give identical digests on every peer and OS; digest-mode sync compares these
+        bytes across peers (V1 plan §4).
+
+        Hashing a copy happens outside the lock, because it takes about 140 ms at 50,000 keys and
+        would otherwise block every write and merge. The result is cached only if no change happened
+        meanwhile, so a slow hash of an old copy never overwrites a newer cache. A digest returned
+        while writes are in progress is that of a recent snapshot, not necessarily the current map.
+        """
+        with self._lock:
+            if self._digest_cache is not None and self._digest_gen == self._gen:
+                return self._digest_cache
+            snap = dict(self._entries)
+            gen = self._gen
+        digest = _hash_entries(snap)
+        with self._lock:
+            if self._gen == gen:
+                self._digest_cache = digest
+                self._digest_gen = gen
+        return digest
+
+    def state_hash(self) -> str:
+        """Return the state hash as hex: `digest().hex()`.
+
+        The output is byte-for-byte that of `baseline-v3`. Tools compare these hashes to decide
         convergence; changing the format breaks comparisons with peers running older code.
         """
-        snap = self.snapshot()
-        h = hashlib.sha256()
-        for key in sorted(snap):
-            e = snap[key]
-            row = [key, e.ts, e.replica, None if e.value is None else e.value.hex()]
-            h.update(json.dumps(row, separators=(",", ":"), ensure_ascii=True).encode("ascii") + b"\n")
-        return h.hexdigest()
+        return self.digest().hex()
 
     def value_bytes(self) -> int:
         """Return the total length of all live stored values (tombstones count 0), for measurement."""

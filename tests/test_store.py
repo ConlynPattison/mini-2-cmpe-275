@@ -1,7 +1,16 @@
-"""Unit tests for the LWW store (plan phase 1): values, size limit, clock, merge rule, counters, sets."""
+"""Unit tests for the LWW store (plan phase 1): values, size limit, clock, merge rule, counters, sets.
+
+Also the cached digest of Variation 1 (V1 plan §5): equal to the state hash, invalidated by every
+change, kept by a merge that changes nothing, and never stale after concurrent writes.
+"""
+import hashlib
+import json
+import threading
+
 import pytest
 
 from mini2 import MAX_VALUE_BYTES
+from mini2 import store as store_module
 from mini2.store import Entry, Store, encode_value
 
 
@@ -279,6 +288,129 @@ def test_state_hash_handles_non_ascii_keys():
     a.merge({"ключ": e("значение", 1, "r1")})
     b.merge({"ключ": e("значение", 1, "r1")})
     assert a.state_hash() == b.state_hash()
+
+
+# --- digest cache (V1 plan §5) -------------------------------------------------------------
+
+EMPTY_SHA256 = bytes.fromhex("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+
+
+def fresh_hash(s: Store) -> bytes:
+    """Hash s's snapshot from scratch in the plan §6.1 format, independently of the store's code."""
+    h = hashlib.sha256()
+    snap = s.snapshot()
+    for key in sorted(snap):
+        x = snap[key]
+        row = [key, x.ts, x.replica, None if x.value is None else x.value.hex()]
+        h.update(json.dumps(row, separators=(",", ":")).encode("ascii") + b"\n")
+    return h.digest()
+
+
+def test_digest_is_the_raw_state_hash():
+    s = Store("r1")
+    s.merge({"b": e(None, 2, "r2"), "a": e({"x": 1}, 1, "r1")})
+    assert s.digest() == bytes.fromhex(s.state_hash()) == fresh_hash(s)
+    assert len(s.digest()) == 32
+
+
+def test_digest_of_empty_store_is_sha256_of_nothing():
+    assert Store("a").digest() == EMPTY_SHA256
+    assert Store("a").state_hash() == EMPTY_SHA256.hex()
+
+
+def test_digest_is_cached_while_nothing_changes():
+    s = Store("r1")
+    s.put("k", 1)
+    first = s.digest()
+    s.get("k"), s.snapshot(), s.counts(), s.state_hash()
+    assert s.digest() is first
+
+
+@pytest.mark.parametrize("change", [
+    lambda s: s.put("new", 1),
+    lambda s: s.put("k", 2),
+    lambda s: s.delete("k"),
+    lambda s: s.delete("never-seen"),
+    lambda s: s.incr("c"),
+    lambda s: s.set_add("s", "x"),
+    lambda s: s.set_remove("s", "y"),
+    lambda s: s.merge({"k": e(9, 100, "r9")}),
+    lambda s: s.merge({"other": e(9, 1, "r9")}),
+], ids=["put-new", "put-overwrite", "delete", "delete-missing", "incr", "set_add", "set_remove",
+        "merge-newer", "merge-new-key"])
+def test_every_change_invalidates_the_cache(change):
+    s = Store("r1")
+    s.put("k", 1)
+    before = s.digest()
+    assert s._digest_gen == s._gen
+    change(s)
+    assert s._digest_gen != s._gen
+    after = s.digest()
+    assert after != before
+    assert after == fresh_hash(s)
+    assert s._digest_gen == s._gen
+
+
+def test_merge_that_changes_nothing_keeps_the_cache():
+    s = Store("r1")
+    s.put("k", 1)
+    s.merge({"m": e(2, 5, "r2")})
+    cached = s.digest()
+    gen = s._gen
+    assert s.merge(s.snapshot()) == []                 # duplicate of what we hold
+    assert s.merge({"m": e(0, 1, "r0")}) == []         # older version loses
+    assert s.merge({}) == []
+    assert s._gen == gen and s._digest_gen == gen
+    assert s.digest() is cached
+
+
+def test_hash_of_old_copy_does_not_overwrite_newer_cache(monkeypatch):
+    # Simulates a write that lands while digest() hashes outside the lock.
+    s = Store("r1")
+    s.put("k", 1)
+    real = store_module._hash_entries
+
+    def hash_while_someone_writes(snapshot):
+        s.put("late", 2)
+        return real(snapshot)
+
+    monkeypatch.setattr(store_module, "_hash_entries", hash_while_someone_writes)
+    stale = s.digest()
+    monkeypatch.setattr(store_module, "_hash_entries", real)
+    assert s._digest_cache is None                   # the old copy's hash was not cached
+    assert stale != fresh_hash(s)
+    assert s.digest() == fresh_hash(s)
+
+
+def test_digest_is_correct_after_concurrent_writes():
+    s = Store("r1")
+    done = threading.Event()
+    errors = []
+
+    def writer():
+        try:
+            for i in range(3000):
+                s.put(f"k{i % 200}", i)
+                if i % 3 == 0:
+                    s.delete(f"k{(i * 7) % 200}")
+                if i % 5 == 0:
+                    s.merge({f"m{i % 50}": e(i, i + 1, "r2")})
+        except Exception as exc:  # surfaced by the assert below
+            errors.append(exc)
+        finally:
+            done.set()
+
+    t = threading.Thread(target=writer)
+    t.start()
+    reads = 0
+    while not done.is_set():
+        assert len(s.digest()) == 32
+        reads += 1
+    t.join()
+    assert not errors
+    assert reads > 0
+    assert s.digest() == fresh_hash(s)
+    assert s.state_hash() == fresh_hash(s).hex()
 
 
 # --- counters -------------------------------------------------------------------------
