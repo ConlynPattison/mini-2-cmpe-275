@@ -61,6 +61,9 @@ false alarms, `dirty` flag); 142 tests pass on the Mac. Tagged `baseline-v2`. De
 LAN helper (D16) — built 2026-12-12: `tools/lanrun.py`, `tests/test_lanrun.py`, design in
 `.claude/plan/LAN_HELPER_DESIGN.md`; 160 tests pass on the Mac (about 2 min). Before the LAN sessions: run the
 suite on Windows, then tag `baseline-v3`.
+Variation 1 (digest-first sync) — spec `.claude/plan/V1_DIGEST_SYNC_PLAN.md` (approved 2026-12-13), built on
+the local branch `var-1-digest-sync` from `baseline-v3`; one commit per phase, after the reviewer's OK; never
+pushed. V1.0 (branch, plan) done.
 
 Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;
 add to it whenever the implementation departs from or interprets the plan (and log deviations in §9).
