@@ -14,6 +14,7 @@ Examples:
     python peer.py --port 50051
     python peer.py --port 50052 --seeds 127.0.0.1:50051
     python peer.py --seeds-file hosts.txt --advertise 192.168.1.12:50051 --no-repl
+    python peer.py --port 50053 --seeds 127.0.0.1:50051 --sync-mode digest
 """
 import argparse
 import json
@@ -79,6 +80,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--linger", type=float, default=0.0, help="seconds to keep serving after the workload")
     p.add_argument("--stats-interval", type=float, default=1.0, help="seconds between stats events; 0 = off")
     p.add_argument("--run-label", help="label recorded in the start event")
+    p.add_argument("--sync-mode", choices=["full", "digest"], default="full",
+                   help="full: every sync round exchanges whole maps (baseline); digest: compare state "
+                        "hashes first and exchange maps only if they differ (Variation 1). Every peer "
+                        "in a group must run code that has the Digest RPC")
     args = p.parse_args(argv)
     if args.value_size is not None and not 3 <= args.value_size <= MAX_VALUE_BYTES:
         p.error(f"--value-size must be between 3 and {MAX_VALUE_BYTES}")
@@ -250,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
     node = Node(port=args.port, host=args.host, advertise=args.advertise, seeds=seeds,
                 sync_interval=args.sync_interval, heartbeat_interval=args.heartbeat_interval,
                 fail_timeout=args.fail_timeout, log_dir=args.log_dir, drop_push_prob=args.drop_push_prob,
-                stats_interval=args.stats_interval, run_label=args.run_label)
+                stats_interval=args.stats_interval, run_label=args.run_label, sync_mode=args.sync_mode)
     node.start()
     print(f"READY {node.replica_id} {node.address}")
 

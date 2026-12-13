@@ -59,6 +59,11 @@ class ReplicaStub:
                 request_serializer=mini2_dot_replica__pb2.StatusRequest.SerializeToString,
                 response_deserializer=mini2_dot_replica__pb2.StatusReply.FromString,
                 _registered_method=True)
+        self.Digest = channel.unary_unary(
+                '/mini2.Replica/Digest',
+                request_serializer=mini2_dot_replica__pb2.DigestRequest.SerializeToString,
+                response_deserializer=mini2_dot_replica__pb2.DigestReply.FromString,
+                _registered_method=True)
 
 
 class ReplicaServicer:
@@ -99,6 +104,13 @@ class ReplicaServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def Digest(self, request, context):
+        """digest-first sync: compare fingerprints (V1 plan §4)
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_ReplicaServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -126,6 +138,11 @@ def add_ReplicaServicer_to_server(servicer, server):
                     servicer.Status,
                     request_deserializer=mini2_dot_replica__pb2.StatusRequest.FromString,
                     response_serializer=mini2_dot_replica__pb2.StatusReply.SerializeToString,
+            ),
+            'Digest': grpc.unary_unary_rpc_method_handler(
+                    servicer.Digest,
+                    request_deserializer=mini2_dot_replica__pb2.DigestRequest.FromString,
+                    response_serializer=mini2_dot_replica__pb2.DigestReply.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -263,6 +280,33 @@ class Replica:
             '/mini2.Replica/Status',
             mini2_dot_replica__pb2.StatusRequest.SerializeToString,
             mini2_dot_replica__pb2.StatusReply.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Digest(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mini2.Replica/Digest',
+            mini2_dot_replica__pb2.DigestRequest.SerializeToString,
+            mini2_dot_replica__pb2.DigestReply.FromString,
             options,
             channel_credentials,
             insecure,

@@ -6,9 +6,10 @@ there is no leader.
 
 Replication: a local write applies to the Store at once and is queued; the sender thread pushes
 queued entries to every alive peer. Every sync interval, the sync thread exchanges full state with
-one random alive peer, which repairs any lost push. A joining node copies a seed's full map. All
-merges use the Store's last-writer-wins rule, so duplicated, reordered or late messages are
-harmless and every connected peer converges once writes stop.
+one random alive peer, which repairs any lost push. In digest mode (Variation 1) a round first
+compares the two maps' state hashes and runs the full exchange only if they differ. A joining node
+copies a seed's full map. All merges use the Store's last-writer-wins rule, so duplicated,
+reordered or late messages are harmless and every connected peer converges once writes stop.
 
 Threads and locks: each of Store, Membership, OpLog and Node guards its own state with one lock,
 and no RPC is ever made while holding any of them. Remote failures (timeouts, unreachable peers)
@@ -41,6 +42,7 @@ FALLBACK_JOIN_TIMEOUT = 0.5  # seed fallback from the heartbeat thread (plan §6
 PROBE_EVERY = 5  # heartbeat ticks between probe/fallback attempts
 MAX_BATCH = 500  # entries per Push
 SERVER_WORKERS = 16
+SYNC_MODES = ("full", "digest")  # V1 plan §6.1
 
 # gRPC rejects messages over 4 MB by default; full-state Sync/Join and 500-entry Push batches of
 # values up to 64 KB can exceed that. -1 removes the limit (plan §9; .claude/execution/deviations.md D4).
@@ -111,6 +113,9 @@ class _Servicer(pb_grpc.ReplicaServicer):
     def Heartbeat(self, request, context):
         return self._node._on_heartbeat(request)
 
+    def Digest(self, request, context):
+        return self._node._on_digest(request)
+
     def Status(self, request, context):
         s = self._node.status()
         members = [pb.MemberStatus(**m) for m in s["members"]]
@@ -137,12 +142,24 @@ class Node:
         stats_interval: Seconds between `stats` op-log events (CPU, map size, outbox, membership
             counts) for offline measurement; 0 disables the stats thread (measurement plan §5.1).
         run_label: Free-form label recorded in the `start` event, so analysis can tell runs apart.
+        sync_mode: "full" (the baseline: every sync round exchanges the whole map both ways) or
+            "digest" (Variation 1: a round first sends our 32-byte state hash with the `Digest` RPC
+            and ends there if the peer's hash matches; otherwise the full exchange runs unchanged).
+            Fingerprints are checked only in the periodic sync rounds and in leave()'s final sync
+            (V1 plan §6.3). Either mode answers `Digest` calls. Every peer in a group must run code
+            that has the `Digest` RPC: an older peer fails each digest round, which is not retried as
+            a full sync (V1 plan §6.4).
+
+    Raises:
+        ValueError: sync_mode is not "full" or "digest".
     """
 
     def __init__(self, port: int = 0, host: str = "0.0.0.0", advertise: str | None = None,
                  seeds: list[str] = (), sync_interval: float = 2.0, heartbeat_interval: float = 1.0,
                  fail_timeout: float = 5.0, log_dir: str | None = None, drop_push_prob: float = 0.0,
-                 stats_interval: float = 0.0, run_label: str | None = None):
+                 stats_interval: float = 0.0, run_label: str | None = None, sync_mode: str = "full"):
+        if sync_mode not in SYNC_MODES:
+            raise ValueError(f"sync_mode must be one of {SYNC_MODES}, got {sync_mode!r}")
         self.replica_id = uuid.uuid4().hex  # fresh every process start, never reused
         self.address: str | None = advertise  # final value set by start() once the port is bound
         self._port = port
@@ -155,6 +172,7 @@ class Node:
         self._drop_push_prob = drop_push_prob
         self._stats_interval = stats_interval
         self._run_label = run_label
+        self._sync_mode = sync_mode
 
         # Guards _channels and the lifecycle flags. Local writes also hold it from the _leaving check
         # through the enqueue, so once leave() sets _leaving no write can slip in behind its flush.
@@ -198,7 +216,8 @@ class Node:
         self._membership = Membership(self.replica_id, self.address, self._fail_timeout)
         if self._log_dir is not None:
             self._oplog = OpLog(str(Path(self._log_dir) / f"{self.replica_id}.jsonl"), self.replica_id)
-        self._oplog.write("start", address=self.address, seeds=self._seeds, label=self._run_label)
+        self._oplog.write("start", address=self.address, seeds=self._seeds, label=self._run_label,
+                          sync_mode=self._sync_mode)
         server.start()
 
         self._join_via_seeds(JOIN_TIMEOUT)
@@ -233,6 +252,8 @@ class Node:
         self._outbox.join()
         alive = self._membership.alive_peers()
         if alive:
+            # Fingerprint check 2 of 2 in digest mode (V1 plan §6.3). Writes are already refused, so
+            # a match proves the peer holds every write of ours.
             self._sync_with(random.choice(alive))
         self._membership.mark_self_left()
         for peer in self._membership.alive_peers():
@@ -476,24 +497,50 @@ class Node:
                               ms=round((time.monotonic() - started) * 1000, 3), bytes=size)
 
     def _sync_with(self, peer: Member) -> bool:
-        """Run one anti-entropy round: send our full map to peer, merge the full map it returns.
+        """Run one anti-entropy round with peer; in digest mode, compare state hashes first.
 
-        Logs a `sync` event (initiator side). Returns False if the call failed; the next round
-        retries with another random peer.
+        Full mode sends our full map and merges the full map the peer returns. Digest mode first
+        sends our cached state hash with the `Digest` RPC: on a match the maps were identical when
+        each side hashed, so the round ends; on a mismatch the full exchange runs unchanged. A
+        write that races the comparison still arrives by push or a later round (V1 plan §4).
+
+        Logs one `sync` event (initiator side) whose fields are fixed by plan §6.3 and V1 plan §7.
+        `ms` is the time spent hashing and in the RPCs (excluding building the request), so it is
+        comparable between modes. Returns False if a call failed; a failed `Digest` call is not
+        retried as a full `Sync` (V1 plan §6.4), and the next round tries another random peer.
         """
+        digest_match, digest_bytes, hash_ms, digest_ms = None, 0, 0.0, 0.0
+        if self._sync_mode == "digest":
+            started = time.monotonic()
+            digest = self._store.digest()
+            hash_ms = round((time.monotonic() - started) * 1000, 3)
+            request = pb.DigestRequest(digest=digest, replica=self.replica_id)
+            reply = self._call(peer.address, "Digest", request, SYNC_TIMEOUT)
+            digest_ms = (time.monotonic() - started) * 1000
+            digest_bytes = request.ByteSize() + (0 if reply is None else reply.ByteSize())
+            if reply is None or reply.match:
+                self._oplog.write("sync", peer=peer.replica_id, sent=0, received=0, applied=0,
+                                  ok=reply is not None, ms=round(digest_ms, 3), sent_bytes=0,
+                                  received_bytes=0, digest_match=None if reply is None else True,
+                                  digest_bytes=digest_bytes, hash_ms=hash_ms)
+                return reply is not None
+            digest_match = False
+
         snapshot = self._store.snapshot()
         request = pb.EntryBatch(entries=[entry_to_pb(k, e) for k, e in snapshot.items()])
         started = time.monotonic()
         reply = self._call(peer.address, "Sync", request, SYNC_TIMEOUT)
-        ms = round((time.monotonic() - started) * 1000, 3)
+        ms = round(digest_ms + (time.monotonic() - started) * 1000, 3)
+        digest_fields = {"digest_match": digest_match, "digest_bytes": digest_bytes, "hash_ms": hash_ms}
         if reply is None:
             self._oplog.write("sync", peer=peer.replica_id, sent=len(snapshot), received=0, applied=0,
-                              ok=False, ms=ms, sent_bytes=request.ByteSize(), received_bytes=0)
+                              ok=False, ms=ms, sent_bytes=request.ByteSize(), received_bytes=0,
+                              **digest_fields)
             return False
         applied = self._merge_entries(entries_from_pb(reply.entries), source="sync")
         self._oplog.write("sync", peer=peer.replica_id, sent=len(snapshot), received=len(reply.entries),
                           applied=len(applied), ok=True, ms=ms, sent_bytes=request.ByteSize(),
-                          received_bytes=reply.ByteSize())
+                          received_bytes=reply.ByteSize(), **digest_fields)
         return True
 
     # --- background threads -------------------------------------------------------------------
@@ -521,7 +568,10 @@ class Node:
                     self._outbox.task_done()
 
     def _sync_loop(self) -> None:
-        """Every sync interval, sync with one random alive peer; do nothing when none is alive."""
+        """Every sync interval, sync with one random alive peer; do nothing when none is alive.
+
+        In digest mode each round is fingerprint check 1 of 2 (V1 plan §6.3).
+        """
         while not self._stop_event.wait(self._sync_interval):
             alive = self._membership.alive_peers()
             if alive:
@@ -601,6 +651,19 @@ class Node:
         """Merge the initiator's full map, then reply with ours (taken after the merge)."""
         self._merge_entries(entries_from_pb(request.entries), source="sync")
         return pb.EntryBatch(entries=[entry_to_pb(k, e) for k, e in self._store.snapshot().items()])
+
+    def _on_digest(self, request: pb.DigestRequest) -> pb.DigestReply:
+        """Answer a fingerprint check: does the initiator's state hash equal ours?
+
+        Answers in either sync mode, so a full-mode peer can serve a digest-mode one. Logs one
+        `digest_served` event (V1 plan §7). Nothing is merged; on a mismatch the initiator follows
+        with a full `Sync`.
+        """
+        started = time.monotonic()
+        match = request.digest == self._store.digest()
+        hash_ms = round((time.monotonic() - started) * 1000, 3)
+        self._oplog.write("digest_served", peer=request.replica, match=match, hash_ms=hash_ms)
+        return pb.DigestReply(match=match)
 
     def _on_join(self, request: pb.JoinRequest) -> pb.Snapshot:
         """Admit a joiner: record its row, then reply with our full map and member table."""

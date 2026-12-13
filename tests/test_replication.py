@@ -1,4 +1,8 @@
-"""Live replication tests (plan phase 3): push, sync, join, conflicts, counters, sets, leave."""
+"""Live replication tests (plan phase 3): push, sync, join, conflicts, counters, sets, leave.
+
+The last section covers Variation 1's digest sync mode (V1 plan §9): quiet rounds end at the
+fingerprint, mismatches still repair, leave() loses nothing, and full mode logs no digest activity.
+"""
 import json
 import random
 import threading
@@ -258,3 +262,129 @@ def test_op_log_records_versions_and_sources(tmp_path):
     assert (last["ts"], last["writer"], last["deleted"]) == (delete["ts"], a.replica_id, True)
     sync = next(r for r in log_records(tmp_path, b) if r["ev"] == "sync")
     assert {"peer", "sent", "received", "applied", "ok", "ms"} <= sync.keys()
+
+
+# --- Variation 1: digest-first sync (V1 plan §6, §7) --------------------------------------------
+
+DIGEST = {"sync_mode": "digest"}
+
+
+def records(log_dir, nodes: list[Node], ev: str) -> list[dict]:
+    """Return every op-log record of type ev from the given nodes' logs."""
+    return [r for n in nodes for r in log_records(log_dir, n) if r["ev"] == ev]
+
+
+def test_unknown_sync_mode_raises():
+    with pytest.raises(ValueError):
+        Node(sync_mode="bogus")
+
+
+def test_digest_mode_quiet_rounds_end_at_the_fingerprint(tmp_path):
+    with make_nodes(3, log_dir=tmp_path, **DIGEST) as nodes:
+        wait_all_alive(nodes)
+        for i in range(20):
+            nodes[i % 3].put(f"q/{i}", i)
+        wait_until(lambda: converged(nodes), timeout=2.0, message="state hashes equal")
+        quiet_from = {n.replica_id: len(log_records(tmp_path, n)) for n in nodes}
+
+        def quiet_matches(n: Node) -> list[dict]:
+            return [r for r in log_records(tmp_path, n)[quiet_from[n.replica_id]:]
+                    if r["ev"] == "sync" and r["digest_match"] is True]
+
+        wait_until(lambda: all(quiet_matches(n) for n in nodes), timeout=10 * SYNC,
+                   message="every node logs a sync round that ended at the fingerprint")
+        for n in nodes:
+            for r in quiet_matches(n):
+                assert r["ok"] and r["sent"] == r["received"] == r["applied"] == 0
+                assert r["sent_bytes"] == r["received_bytes"] == 0
+                # 32-byte hash + 32-char replica id + a 2-byte reply: about 70 bytes in all.
+                assert 60 < r["digest_bytes"] < 100
+                assert r["hash_ms"] >= 0
+        assert {r["sync_mode"] for r in records(tmp_path, nodes, "start")} == {"digest"}
+        served = records(tmp_path, nodes, "digest_served")
+        assert any(r["match"] for r in served)
+        assert {r["peer"] for r in served} <= {n.replica_id for n in nodes}
+
+
+def test_digest_mode_lost_pushes_are_repaired_by_a_mismatch_round(tmp_path):
+    a = start_node(drop_push_prob=1.0, log_dir=tmp_path, **DIGEST)
+    b = start_node(seeds=[a.address], log_dir=tmp_path, **DIGEST)
+    c = start_node(seeds=[a.address], log_dir=tmp_path, **DIGEST)
+    try:
+        wait_all_alive([a, b, c])
+        a.put("k", "via-sync")
+        wait_until(lambda: b.get("k") == c.get("k") == "via-sync", timeout=5 * SYNC,
+                   message="B and C get A's put by sync within 5 sync intervals")
+        mismatches = [r for r in records(tmp_path, [a, b, c], "sync") if r["digest_match"] is False]
+        assert mismatches and any(r["ok"] and r["sent"] > 0 and r["sent_bytes"] > 0 for r in mismatches)
+        assert all(r["digest_bytes"] > 0 for r in mismatches)
+    finally:
+        for n in (a, b, c):
+            n.stop()
+
+
+def test_digest_mode_mixed_random_workload_converges():
+    with make_nodes(3, **DIGEST) as nodes:
+        wait_all_alive(nodes)
+        stop_at = time.monotonic() + 2.0
+
+        def workload(node: Node, seed: int) -> None:
+            rng = random.Random(seed)
+            while time.monotonic() < stop_at:
+                op = rng.random()
+                key = f"m/{rng.randrange(30)}"
+                if op < 0.6:
+                    node.put(key, rng.randrange(1000))
+                elif op < 0.75:
+                    node.delete(key)
+                elif op < 0.9:
+                    node.incr("ops", rng.choice([1, -1, 5]))
+                else:
+                    (node.set_add if rng.random() < 0.6 else node.set_remove)("tags", f"t{rng.randrange(5)}")
+
+        threads = [threading.Thread(target=workload, args=(n, i)) for i, n in enumerate(nodes)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        wait_until(lambda: converged(nodes), timeout=5.0, message="all state hashes equal after writes stop")
+        assert len({n.counter("ops") for n in nodes}) == 1
+
+
+def test_digest_mode_leave_under_writes_loses_nothing(tmp_path):
+    with make_nodes(3, log_dir=tmp_path, **DIGEST) as (a, b, c):
+        wait_all_alive([a, b, c])
+        for i in range(200):
+            a.put(f"w/{i}", i)
+        a.leave()
+        wait_until(lambda: all(n.get(f"w/{i}") == i for n in (b, c) for i in range(200)), timeout=1.0,
+                   message="all 200 keys on B and C")
+        # leave()'s final sync is fingerprint check 2 (V1 plan §6.3): it must have run in digest mode.
+        recs = log_records(tmp_path, a)
+        start, done = (i for i, r in enumerate(recs) if r["ev"] == "leave")
+        final = [r for r in recs[start:done] if r["ev"] == "sync"]
+        assert final and final[-1]["ok"] and final[-1]["digest_match"] is not None
+
+
+def test_full_mode_logs_no_digest_activity(tmp_path):
+    with make_nodes(3, log_dir=tmp_path) as nodes:
+        wait_all_alive(nodes)
+        nodes[0].put("k", 1)
+        wait_until(lambda: len(records(tmp_path, nodes, "sync")) >= 3, timeout=10 * SYNC,
+                   message="three sync rounds logged")
+    syncs = records(tmp_path, nodes, "sync")
+    assert all(r["digest_match"] is None and r["digest_bytes"] == 0 and r["hash_ms"] == 0 for r in syncs)
+    assert records(tmp_path, nodes, "digest_served") == []
+    assert {r["sync_mode"] for r in records(tmp_path, nodes, "start")} == {"full"}
+
+
+@pytest.mark.parametrize("mode", ["full", "digest"])
+def test_digest_rpc_is_answered_in_either_mode(mode):
+    with make_nodes(1, sync_mode=mode) as (a,):
+        a.put("k", 1)
+        mine = bytes.fromhex(a.status()["state_hash"])
+        with grpc.insecure_channel(a.address) as channel:
+            stub = replica_pb2_grpc.ReplicaStub(channel)
+            same = stub.Digest(replica_pb2.DigestRequest(digest=mine, replica="t" * 32), timeout=2.0)
+            other = stub.Digest(replica_pb2.DigestRequest(digest=b"\0" * 32, replica="t" * 32), timeout=2.0)
+        assert same.match is True and other.match is False

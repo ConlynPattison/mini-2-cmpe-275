@@ -7,6 +7,7 @@ service Replica {
   rpc Join(JoinRequest) returns (Snapshot);         // full map + member table
   rpc Heartbeat(MemberTable) returns (MemberTable); // gossip the member table
   rpc Status(StatusRequest) returns (StatusReply);  // diagnostics only; not part of replication
+  rpc Digest(DigestRequest) returns (DigestReply);   // digest-first sync: compare fingerprints (V1 plan §4)
 }
 
 message Entry {
@@ -45,4 +46,12 @@ message StatusReply {
   uint64 clock = 6;
   double wall_time = 7;        // time.time() on the replying peer
   repeated MemberStatus members = 8;
+}
+
+message DigestRequest {
+  bytes  digest  = 1;   // initiator's state hash: the 32 raw bytes of SHA-256
+  string replica = 2;   // initiator's replica id, so the responder can log who asked
+}
+message DigestReply {
+  bool match = 1;       // true if the responder's state hash equals request.digest
 }

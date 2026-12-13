@@ -243,3 +243,31 @@ def test_op_logs_parse_and_count_puts(tmp_path, peers):
     for replica_id in done:
         stages = [r.get("stage") for r in log_records(tmp_path, replica_id) if r["ev"] == "leave"]
         assert stages == ["start", "done"]
+
+
+def test_digest_sync_mode_peers_converge_and_match_when_quiet(tmp_path, peers):
+    # V1 plan §8.1: --sync-mode digest reaches the Node, and quiet rounds end at the fingerprint.
+    peers.append(spawn(tmp_path, extra=["--sync-mode", "digest"]))
+    seed = [peers[0]["address"]]
+    peers.append(spawn(tmp_path, seed, ["--sync-mode", "digest", "--workload", "random", "--duration", "1",
+                                        "--rate", "50"]))
+    next_line(peers[1], lambda line: line.startswith("WORKLOAD_DONE "), 15.0)
+    result = status_tool("--wait", "10", *[p["address"] for p in peers])
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    def quiet_match_seen() -> bool:
+        return all(any(r["ev"] == "sync" and r["digest_match"] is True
+                       for r in log_records(tmp_path, p["replica_id"])) for p in peers)
+
+    wait_until(quiet_match_seen, timeout=10.0, message="both peers log a matched fingerprint round")
+    for p in peers:
+        start = next(r for r in log_records(tmp_path, p["replica_id"]) if r["ev"] == "start")
+        assert start["sync_mode"] == "digest"
+
+
+def test_unknown_sync_mode_is_rejected():
+    result = subprocess.run([sys.executable, str(ROOT / "peer.py"), "--sync-mode", "bogus", "--no-repl"],
+                            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert result.returncode == 2
+    assert "--sync-mode" in result.stderr and "invalid choice" in result.stderr
+    assert "READY" not in result.stdout
