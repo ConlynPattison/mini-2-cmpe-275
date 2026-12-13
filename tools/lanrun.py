@@ -20,6 +20,7 @@ Examples:
     python tools/lanrun.py run --session T1 T2 T3 T4 T5 T6 T7
     python tools/lanrun.py run --scenario M1 M3 M5a M5b M6a
     python tools/lanrun.py run --scenario M3 --cell rate10 --repeat 2
+    python tools/lanrun.py run --scenario M1 --arm digest
 """
 import argparse
 import base64
@@ -110,10 +111,12 @@ def run_peers(run: dict, hosts: list[str], probe_hosts: list[str]) -> list[str]:
 def peer_flags(run: dict, index: int, restart: bool = False) -> list[str]:
     """Return one peer's scenario flags.
 
-    Measurement flags come from sweep.SCENARIOS, so they are defined in one place.
+    Measurement flags come from sweep.SCENARIOS, so they are defined in one place. A scenario's
+    peers also get sweep.ARM_FLAGS[run["arm"]] (V1 plan §8.2); a run without "arm" is the baseline.
+    Sessions T1-T7 validate the baseline and take no arm flags.
 
     Raises:
-        ValueError: The scenario, cell or repeat is not one this tool runs.
+        ValueError: The scenario, cell, repeat or arm is not one this tool runs.
     """
     kind, cell, repeat = run["kind"], run.get("cell"), run.get("repeat")
     if kind == "probe":
@@ -128,8 +131,12 @@ def peer_flags(run: dict, index: int, restart: bool = False) -> list[str]:
         raise ValueError(f"unknown cell {cell!r} for {kind}")
     if not isinstance(repeat, int) or repeat < 1:
         raise ValueError("repeat must be a positive integer")
+    arm = run.get("arm", "baseline")
+    if arm not in sweep.ARM_FLAGS:
+        raise ValueError(f"unknown arm {arm!r}")
     roles = list((spec["cells"][cell] if cell else spec["roles"]).values())
-    return roles[1] if kind == "M5b" and index == 5 else roles[0]  # M5b: five writers, one joiner
+    flags = roles[1] if kind == "M5b" and index == 5 else roles[0]  # M5b: five writers, one joiner
+    return [*flags, *sweep.ARM_FLAGS[arm]]
 
 
 def workload_time(flags: list[str]) -> tuple[float, str | None]:
@@ -605,7 +612,7 @@ def run_scenario(group: dict, kind: str, cell: str | None, repeat: int, out: Pat
     `run.json`.
     """
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    run = {"kind": kind, "cell": cell, "repeat": repeat, "stamp": stamp}
+    run = {"kind": kind, "cell": cell, "repeat": repeat, "stamp": stamp, "arm": arm}
     run_dir = out / "measure" / kind / arm / f"{stamp}-{run_label(run)}"
     (run_dir / "env").mkdir(parents=True)
     record = {"run": run, "started_at": time.time(), "peers": [], "errors": [], "converged": None,
@@ -840,7 +847,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--cell", action="append", help="M3: run only these cells (repeatable)")
     run.add_argument("--repeats", type=int, help="repeats per cell (default: the measurement plan's)")
     run.add_argument("--repeat", type=int, help="run only this repeat number, to redo a failed run")
-    run.add_argument("--arm", default="baseline")
+    run.add_argument("--arm", choices=list(sweep.ARM_FLAGS), default="baseline",
+                     help="scenarios only: results folder and peer flags (digest adds --sync-mode digest)")
     run.add_argument("--out", default=str(ROOT / "docs" / "results"))
     for mode in (agent, run):
         mode.add_argument("--hosts", default=str(ROOT / "hosts.txt"))

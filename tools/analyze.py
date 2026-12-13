@@ -267,6 +267,7 @@ def analyze(logdir: str | Path, offsets_before: str | None = None, offsets_after
             return mono_res
         return sum((model["hosts"].get(h, {}).get("error_s") or 0.0) for h in (h1, h2) if h != ref)
 
+    mode = sync_mode(info, flags)
     win = choose_window(info, window, whole_log, flags)
     w0, w1 = win["start"], win["end"]
 
@@ -322,6 +323,7 @@ def analyze(logdir: str | Path, offsets_before: str | None = None, offsets_after
                            "crashed": rid in crashed, "left": ri["left"], "stopped": ri["stopped"]}
                      for rid, ri in info.items()},
         "ref_ip": ref,
+        "sync_mode": mode,
         "time_base": model["time_base"],
         "window": win,
         "error_bounds": {"same_host_ms": ms(mono_res),
@@ -501,10 +503,18 @@ def inversions(win_writes, delta, bound, n_overwrites) -> dict:
 
 
 def _segment(rows: list[dict], duration: float | None) -> dict:
-    sizes = [r.get("sent_bytes", 0) + r.get("received_bytes", 0) for r in rows]
+    """Return one segment's sync cost.
+
+    Bytes include `digest_bytes` (V1 plan §8.3); logs without that field (the baseline) count 0, so
+    their numbers are unchanged. Digest rounds are those whose `digest_match` is not null.
+    """
+    sizes = [r.get("sent_bytes", 0) + r.get("received_bytes", 0) + r.get("digest_bytes", 0) for r in rows]
     entries = [r["sent"] + r["received"] for r in rows]
     times = [r["ms"] for r in rows]
     total = sum(sizes)
+    digest_rows = [r for r in rows if r.get("digest_match") is not None]
+    matches = sum(1 for r in digest_rows if r["digest_match"])
+    hash_times = [r["hash_ms"] for r in digest_rows]
     return {"rounds": len(rows), "ok_rounds": sum(1 for r in rows if r["ok"]), "bytes_total": total,
             "bytes_per_round_mean": round(statistics.mean(sizes), 1) if sizes else None,
             "bytes_per_round_p50": percentile(sizes, 50),
@@ -512,7 +522,26 @@ def _segment(rows: list[dict], duration: float | None) -> dict:
             "entries_per_round_mean": round(statistics.mean(entries), 1) if entries else None,
             "ms_p50": percentile(times, 50), "ms_p95": percentile(times, 95),
             "duration_s": round(duration, 3) if duration is not None else None,
-            "bytes_per_s": round(total / duration, 1) if duration else None}
+            "bytes_per_s": round(total / duration, 1) if duration else None,
+            "digest_rounds": len(digest_rows), "digest_match_rounds": matches,
+            "digest_match_share": round(matches / len(digest_rows), 4) if digest_rows else None,
+            "digest_bytes_total": sum(r.get("digest_bytes", 0) for r in rows),
+            "hash_ms_p50": percentile(hash_times, 50), "hash_ms_p95": percentile(hash_times, 95)}
+
+
+def sync_mode(info, flags) -> str | None:
+    """Return the run's sync mode from the `start` events (V1 plan §8.3).
+
+    None when no start event names one (logs older than Variation 1). "mixed", with a flag, when the
+    replicas disagree, including when only some of them name a mode.
+    """
+    modes = {ri["start"].get("sync_mode") if ri["start"]["ev"] == "start" else None for ri in info.values()}
+    if modes == {None}:
+        return None
+    if len(modes) == 1:
+        return modes.pop()
+    flags.append({"flag": "mixed_sync_mode", "modes": sorted(str(m) for m in modes)})
+    return "mixed"
 
 
 def sync_cost(syncs, first_w, last_w, w0, w1, flags) -> dict:
@@ -753,6 +782,8 @@ def print_summary(result: dict) -> None:
         c = m["sync_cost"][seg]
         print(f"sync {seg}: rounds={c['rounds']} bytes/round={c['bytes_per_round_mean']} "
               f"bytes/s={c['bytes_per_s']}")
+        print(f"sync {seg}: digest match share={c['digest_match_share']} "
+              f"({c['digest_match_rounds']}/{c['digest_rounds']} rounds)")
     print(f"cpu busy median={m['cpu']['busy_median']} quiet median={m['cpu']['quiet_median']}")
     print(f"flags: {[f['flag'] for f in result['flags']] or 'none'}")
 

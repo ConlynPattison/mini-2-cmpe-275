@@ -5,6 +5,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from helpers import make_nodes, start_node, wait_until
 from mini2 import replica_pb2
 from mini2.node import entry_to_pb, member_to_pb
@@ -226,3 +228,25 @@ def test_sweep_smoke_writes_run_analysis_and_logs(tmp_path):
     with zipfile.ZipFile(run_dirs[0] / "logs.zip") as archive:
         assert len([n for n in archive.namelist() if n.endswith(".jsonl")]) == 2
     assert not (run_dirs[0] / "logs").exists()
+
+
+# --- Variation 1: arms (V1 plan §8.2) -----------------------------------------------------------
+
+def test_digest_arm_adds_the_sync_mode_flag_to_every_peer(tmp_path):
+    result = subprocess.run([sys.executable, str(ROOT / "tools" / "sweep.py"), "--scenario", "SMOKE",
+                             "--repeats", "1", "--arm", "digest", "--out", str(tmp_path)], cwd=ROOT,
+                            capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr
+    [run_dir] = (tmp_path / "SMOKE" / "digest").iterdir()
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert run["arm"] == "digest" and run["converged"] and not run["errors"]
+    cell_args = sweep.SCENARIOS["SMOKE"]["cells"][0]["peers"]
+    assert [p["args"] for p in run["peers"]] == [[*a, "--sync-mode", "digest"] for a in cell_args]
+    analysis = json.loads((run_dir / "analysis.json").read_text(encoding="utf-8"))
+    assert analysis["sync_mode"] == "digest"
+
+
+def test_arm_names_are_checked():
+    assert sweep.ARM_FLAGS == {"baseline": [], "digest": ["--sync-mode", "digest"]}
+    with pytest.raises(SystemExit):
+        sweep.main(["--scenario", "SMOKE", "--arm", "digset"])

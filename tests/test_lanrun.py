@@ -243,3 +243,38 @@ def test_preflight_names_every_problem(monkeypatch):
                  "laptop 3's hosts file differs", "already has something listening on a:1",
                  "not on that machine", "--laptop 2"):
         assert part in text
+
+
+# --- Variation 1: arms (V1 plan §8.2) -----------------------------------------------------------
+
+def test_arm_flags_are_added_to_scenarios_only():
+    m1 = {"kind": "M1", "cell": None, "repeat": 1}
+    assert lanrun.peer_flags(m1, 0) == sweep.m1_args()  # no arm: the baseline
+    assert lanrun.peer_flags({**m1, "arm": "baseline"}, 0) == sweep.m1_args()
+    assert lanrun.peer_flags({**m1, "arm": "digest"}, 3) == [*sweep.m1_args(), "--sync-mode", "digest"]
+    m5b = {"kind": "M5b", "cell": None, "repeat": 1, "arm": "digest"}
+    assert lanrun.peer_flags(m5b, 5) == ["--sync-mode", "digest"]  # the joiner too
+    assert lanrun.peer_flags({"kind": "T3", "arm": "digest"}, 0) == lanrun.SESSIONS["T3"]["all"]
+    with pytest.raises(ValueError, match="unknown arm"):
+        lanrun.peer_flags({**m1, "arm": "digset"}, 0)
+
+
+def test_unknown_arm_is_rejected_on_the_command_line(tmp_path):
+    for name, text in (("hosts.txt", [1, 2, 3, 1, 2, 3]), ("probe.txt", [1, 2, 3])):
+        (tmp_path / name).write_text("".join(f"10.0.0.{n}:5\n" for n in text), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        lanrun.main(["run", "--scenario", "M1", "--arm", "digset", "--hosts", str(tmp_path / "hosts.txt"),
+                     "--probe-hosts", str(tmp_path / "probe.txt")])
+
+
+def test_digest_arm_reaches_every_peer_on_every_laptop(group, tmp_path, monkeypatch):
+    set_flags(monkeypatch, "M5a", TIMING)
+    assert lanrun.run_scenario(group, "M5a", None, 1, tmp_path, "digest")
+    [run_dir] = (tmp_path / "measure" / "M5a" / "digest").iterdir()
+    peers = json.loads((run_dir / "lanrun.json").read_text(encoding="utf-8"))["peers"]
+    assert len(peers) == 6 and all("--sync-mode digest" in p["command"] for p in peers)
+    with zipfile.ZipFile(run_dir / "logs.zip") as archive:
+        events = [json.loads(line) for n in archive.namelist() for line in archive.read(n).splitlines()]
+    assert [e["sync_mode"] for e in events if e["ev"] == "start"] == ["digest"] * 6
+    analysis = json.loads((run_dir / "analysis.json").read_text(encoding="utf-8"))
+    assert analysis["sync_mode"] == "digest"

@@ -13,11 +13,13 @@ Three modes:
   offsets, and compresses the logs.
 
 Scenario parameters live in SCENARIOS below and mirror measurement plan §7; they are frozen once
-collection starts.
+collection starts. `--arm` names the results folder and picks the peers' extra flags from ARM_FLAGS
+(V1 plan §8.2), so a variation reuses the frozen scenarios unchanged.
 
 Examples:
     python tools/sweep.py --scenario M4 --repeats 3
     python tools/sweep.py --scenario M4 --repeats 1 --cell v64-b1-r10
+    python tools/sweep.py --scenario M2 --arm digest --repeats 3
     python tools/sweep.py --env env/laptop1.json
     python tools/sweep.py --record M1 --repeat 1 --ref-ip 192.168.1.11 \\
         --run-dir docs/results/measure/M1/baseline/20261220-1400-M1-r1
@@ -39,6 +41,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 READY_TIMEOUT = 30.0
+
+# Arm name -> flags appended to every peer of a run (V1 plan §8.2). The keys are the only valid
+# --arm values here and in lanrun.py, so a typo fails instead of running the baseline under a wrong label.
+ARM_FLAGS = {"baseline": [], "digest": ["--sync-mode", "digest"]}
 
 
 def m1_args() -> list[str]:
@@ -166,7 +172,10 @@ def wait_line(peer: dict, prefix: str, timeout: float) -> str | None:
 
 
 def run_cell(scenario: str, cell: dict, arm: str, repeat: int, out: Path) -> Path:
-    """Run one cell once and record it; returns the run folder."""
+    """Run one cell once and record it; returns the run folder.
+
+    Every peer gets the cell's flags followed by ARM_FLAGS[arm]; run.json records the full list.
+    """
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     run_dir = out / scenario / arm / f"{stamp}-{cell['name']}-r{repeat}"
     log_dir = run_dir / "logs"
@@ -178,7 +187,7 @@ def run_cell(scenario: str, cell: dict, arm: str, repeat: int, out: Path) -> Pat
     try:
         for i, args in enumerate(cell["peers"]):
             seed_addr = peers[0]["address"] if peers else None
-            peer = start_peer(i, args, log_dir, repeat * 100 + i, label, seed_addr)
+            peer = start_peer(i, [*args, *ARM_FLAGS[arm]], log_dir, repeat * 100 + i, label, seed_addr)
             peers.append(peer)
             ready = wait_line(peer, "READY ", READY_TIMEOUT)
             if ready is None:
@@ -257,7 +266,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Run and record mini2 measurement scenarios.")
     p.add_argument("--scenario", choices=[s for s, v in SCENARIOS.items() if v["where"] == "local"])
     p.add_argument("--cell", action="append", help="run only these cells (repeatable)")
-    p.add_argument("--arm", default="baseline")
+    p.add_argument("--arm", choices=list(ARM_FLAGS), default="baseline",
+                   help="results folder and peer flags: baseline, or digest (--sync-mode digest)")
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--out", default=str(ROOT / "docs" / "results" / "measure"))
     p.add_argument("--env", nargs="?", const="-", help="print (or write to FILE) this machine's environment")

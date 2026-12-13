@@ -1,4 +1,8 @@
-"""analyze.py metric definitions (measurement plan §6.1) on hand-built logs with known answers."""
+"""analyze.py metric definitions (measurement plan §6.1) on hand-built logs with known answers.
+
+Also Variation 1's sync-cost fields and sync mode (V1 plan §8.3), and that logs without them analyze
+as before.
+"""
 import json
 import sys
 from pathlib import Path
@@ -348,3 +352,89 @@ def test_logs_zip_input(tmp_path):
         for f in folder.glob("*.jsonl"):
             z.write(f, f.name)
     assert analyze.analyze(tmp_path / "logs.zip")["replicas"].keys() == {A, B}
+
+
+# --- Variation 1: digest sync fields (V1 plan §8.3) --------------------------------------------
+
+def sync(t: float, sent_bytes: int, received_bytes: int, ok: bool = True, **digest) -> dict:
+    """A `sync` line from A to B; digest fields are added only when given (baseline logs lack them)."""
+    return R(A, "sync", t, peer=B, sent=2, received=2, applied=0, ok=ok, ms=1.0,
+             sent_bytes=sent_bytes, received_bytes=received_bytes, **digest)
+
+
+def busy_then_quiet(starts: list[dict], syncs: list[dict]) -> list[dict]:
+    """Writes from 2.0 to 4.0 (busy), quiet until linger_end at 6.0, around the given sync lines."""
+    return starts + [member(A, 1.0, B, "alive"), member(B, 1.5, A, "alive"),
+                     put(A, 2.0, "k", 1), put(A, 4.0, "k", 2), *syncs,
+                     R(A, "workload", 6.0, stage="linger_end", kind="random", requested_rate=1, burst=1),
+                     stop(A, 7.0), stop(B, 7.0)]
+
+
+def with_mode(replica: str, port: int, mode: str | None) -> dict:
+    r = start(replica, 0.0, port=port)
+    return r if mode is None else {**r, "sync_mode": mode}
+
+
+def test_digest_fields_give_match_share_and_byte_totals(tmp_path):
+    syncs = [
+        sync(2.5, 100, 100, digest_match=False, digest_bytes=70, hash_ms=5.0),    # busy: mismatch
+        sync(3.0, 0, 0, ok=False, digest_match=None, digest_bytes=68, hash_ms=4.0),  # busy: Digest failed
+        sync(4.5, 0, 0, digest_match=True, digest_bytes=70, hash_ms=0.01),        # quiet: match
+        sync(5.0, 0, 0, digest_match=True, digest_bytes=70, hash_ms=0.03),        # quiet: match
+        sync(5.5, 50, 50, digest_match=False, digest_bytes=70, hash_ms=2.0),      # quiet: mismatch
+    ]
+    starts = [with_mode(A, 1, "digest"), with_mode(B, 2, "digest")]
+    result = analyze.analyze(write_logs(tmp_path, busy_then_quiet(starts, syncs)))
+    assert result["sync_mode"] == "digest"
+    busy, quiet = result["metrics"]["sync_cost"]["busy"], result["metrics"]["sync_cost"]["quiet"]
+    assert (busy["rounds"], busy["digest_rounds"], busy["digest_match_rounds"]) == (2, 1, 0)
+    assert busy["digest_match_share"] == 0.0
+    assert busy["digest_bytes_total"] == 138 and busy["bytes_total"] == 200 + 138
+    assert busy["hash_ms_p50"] == 5.0  # only rounds whose digest_match is not null
+    assert (quiet["rounds"], quiet["digest_rounds"], quiet["digest_match_rounds"]) == (3, 3, 2)
+    assert quiet["digest_match_share"] == pytest.approx(2 / 3, abs=1e-4)
+    assert quiet["digest_bytes_total"] == 210 and quiet["bytes_total"] == 100 + 210
+    assert quiet["bytes_per_round_mean"] == pytest.approx(310 / 3, abs=0.1)
+    assert quiet["bytes_per_s"] == pytest.approx(310 / 2.0)  # quiet = 4.0 .. 6.0
+    assert quiet["hash_ms_p50"] == 0.03 and quiet["hash_ms_p95"] == pytest.approx(1.803)
+
+
+def test_baseline_and_full_mode_logs_have_no_digest_activity(tmp_path):
+    old = busy_then_quiet([with_mode(A, 1, None), with_mode(B, 2, None)],
+                          [sync(3.0, 100, 100), sync(5.0, 60, 60)])
+    full = busy_then_quiet([with_mode(A, 1, "full"), with_mode(B, 2, "full")],
+                           [sync(3.0, 100, 100, digest_match=None, digest_bytes=0, hash_ms=0.0),
+                            sync(5.0, 60, 60, digest_match=None, digest_bytes=0, hash_ms=0.0)])
+    results = [analyze.analyze(write_logs(tmp_path / name, recs))
+               for name, recs in (("old", old), ("full", full))]
+    assert [r["sync_mode"] for r in results] == [None, "full"]
+    for r in results:
+        busy, quiet = r["metrics"]["sync_cost"]["busy"], r["metrics"]["sync_cost"]["quiet"]
+        assert busy["bytes_total"] == 200 and quiet["bytes_per_round_mean"] == 120   # as before V1
+        assert quiet["bytes_per_s"] == pytest.approx(120 / 2.0)
+        for seg in (busy, quiet):
+            assert (seg["digest_rounds"], seg["digest_match_rounds"], seg["digest_bytes_total"]) == (0, 0, 0)
+            assert seg["digest_match_share"] is None
+            assert seg["hash_ms_p50"] is None and seg["hash_ms_p95"] is None
+        assert "mixed_sync_mode" not in [f["flag"] for f in r["flags"]]
+    # Apart from sync_mode, the two analyses agree field for field.
+    strip = lambda r: {k: v for k, v in r.items() if k not in ("logdir", "sync_mode")}
+    assert strip(results[0]) == strip(results[1])
+
+
+@pytest.mark.parametrize("modes", [("digest", "full"), ("digest", None)])
+def test_peers_that_disagree_on_sync_mode_are_flagged(tmp_path, modes):
+    recs = busy_then_quiet([with_mode(A, 1, modes[0]), with_mode(B, 2, modes[1])], [])
+    result = analyze.analyze(write_logs(tmp_path, recs))
+    assert result["sync_mode"] == "mixed"
+    [flag] = [f for f in result["flags"] if f["flag"] == "mixed_sync_mode"]
+    assert flag["modes"] == sorted(str(m) for m in modes)
+
+
+def test_summary_prints_digest_match_share(tmp_path, capsys):
+    starts = [with_mode(A, 1, "digest"), with_mode(B, 2, "digest")]
+    syncs = [sync(4.5, 0, 0, digest_match=True, digest_bytes=70, hash_ms=0.01)]
+    analyze.main([str(write_logs(tmp_path, busy_then_quiet(starts, syncs)))])
+    out = capsys.readouterr().out
+    assert "sync quiet: digest match share=1.0 (1/1 rounds)" in out
+    assert "sync busy: digest match share=None (0/0 rounds)" in out

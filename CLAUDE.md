@@ -65,7 +65,8 @@ Variation 1 (digest-first sync) — spec `.claude/plan/V1_DIGEST_SYNC_PLAN.md` (
 the local branch `var-1-digest-sync` from `baseline-v3`; one commit per phase, after the reviewer's OK; never
 pushed. V1.0 (branch, plan) done. V1.1 (`Store.digest()` with a generation-checked cache; `state_hash()`
 is now `digest().hex()`, output unchanged) done. V1.2 (`Digest` RPC, `Node(sync_mode=...)`, digest step in
-`_sync_with`, `_on_digest`, `peer.py --sync-mode`) done; 186 tests pass on Windows (about 7 min).
+`_sync_with`, `_on_digest`, `peer.py --sync-mode`) done. V1.3 (`sweep.ARM_FLAGS`, `--arm baseline|digest` in
+`sweep.py` and `lanrun.py`, digest fields and `sync_mode` in `analyze.py`) done; 196 tests pass on Windows (about 8 min).
 
 Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;
 add to it whenever the implementation departs from or interprets the plan (and log deviations in §9).
