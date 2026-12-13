@@ -61,12 +61,16 @@ false alarms, `dirty` flag); 142 tests pass on the Mac. Tagged `baseline-v2`. De
 LAN helper (D16) — built 2026-12-12: `tools/lanrun.py`, `tests/test_lanrun.py`, design in
 `.claude/plan/LAN_HELPER_DESIGN.md`; 160 tests pass on the Mac (about 2 min). Before the LAN sessions: run the
 suite on Windows, then tag `baseline-v3`.
-Variation 1 (digest-first sync) — spec `.claude/plan/V1_DIGEST_SYNC_PLAN.md` (approved 2026-12-13), built on
-the local branch `var-1-digest-sync` from `baseline-v3`; one commit per phase, after the reviewer's OK; never
-pushed. V1.0 (branch, plan) done. V1.1 (`Store.digest()` with a generation-checked cache; `state_hash()`
-is now `digest().hex()`, output unchanged) done. V1.2 (`Digest` RPC, `Node(sync_mode=...)`, digest step in
-`_sync_with`, `_on_digest`, `peer.py --sync-mode`) done. V1.3 (`sweep.ARM_FLAGS`, `--arm baseline|digest` in
-`sweep.py` and `lanrun.py`, digest fields and `sync_mode` in `analyze.py`) done; 196 tests pass on Windows (about 8 min).
+Variation 1 (digest-first sync) — spec `.claude/plan/V1_DIGEST_SYNC_PLAN.md` (approved 2026-12-13). Built
+2026-12-13 on the branch `var-1-digest-sync` from `baseline-v3`, one commit per phase after the reviewer's
+OK; pushed to origin 2026-12-13 and **never merged into `main`** (main stays the baseline). V1.0 branch
+and plan; V1.1 `Store.digest()` (generation-checked cache,
+`state_hash()` = `digest().hex()`, output unchanged); V1.2 `Digest` RPC, `Node(sync_mode=...)`, digest
+step in `_sync_with`, `_on_digest`, `peer.py --sync-mode`; V1.3 `sweep.ARM_FLAGS`, `--arm baseline|digest`
+in `sweep.py` and `lanrun.py`, digest fields and `sync_mode` in `analyze.py`; V1.4 docs (README, digest-arm
+section of the measurement runbook, V1 interpretations in `deviations.md`). 196 tests pass on Windows
+(about 8 min). No deviations. Collection (M2, M1 required; M6a, M6b optional) follows the baseline dataset
+and needs the branch checked out on every laptop first.
 
 Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;
 add to it whenever the implementation departs from or interprets the plan (and log deviations in §9).
@@ -82,9 +86,10 @@ add to it whenever the implementation departs from or interprets the plan (and l
 - One peer with a REPL: `python peer.py --port 50051` (`help` lists commands)
 - Several local peers: `python tools/launch.py --count 4 [-- <peer.py args>]`
 - Convergence check: `python tools/status.py ADDR... [--wait 10]` or `--hosts hosts.txt`
-- Local measurement sweep: `python tools/sweep.py --scenario M2|M3L|M4 [--repeats 3] [--cell NAME]`
+- Local measurement sweep: `python tools/sweep.py --scenario M2|M3L|M4 [--repeats 3] [--cell NAME] [--arm digest]`
 - LAN helper, every laptop: `python tools/lanrun.py agent --laptop N --allow <laptop 1 IP>`; then on laptop 1:
   `python tools/lanrun.py run --check`, `... run --session T1 ... T7`, `... run --scenario M1 M3 M5a M5b M6a`
+  (`--arm digest` for the Variation 1 arm)
 - Analyze one run's logs: `python tools/analyze.py <logs dir or logs.zip> [--offsets-before D --offsets-after D --ref-ip IP]`
 
 ## Layout
@@ -121,3 +126,10 @@ Claude Code working material (plan, skills, and the `design/`, `docs/`, `executi
 - `os.times()` CPU on Windows advances in ~15.6 ms ticks; CPU rates need intervals of a second or more.
 - LAN scenarios except M6b must be run with `tools/lanrun.py` in every arm; do not mix in hand-started runs (D16).
 - With the REPL on, `peer.py` runs the workload in a thread (D8), so `mark`/`crash` work mid-workload.
+- Variation 1: never mix commits in one group. A `baseline-v3` peer has no `Digest` RPC; digest rounds
+  against it fail and are not retried as full syncs. `lanrun.py run --check` refuses mixed commits;
+  `analyze.py` reports `sync_mode: "mixed"` or `null` if one slipped through.
+- Arms live in one table, `sweep.ARM_FLAGS`; `--arm` accepts only its keys. Add a variation's arm there,
+  never by editing `SCENARIOS`.
+- `Store.digest()` hashes a copy outside the lock and caches it only if `_gen` did not move meanwhile;
+  every change to `_entries` must bump `_gen` (a merge only when it changed something).

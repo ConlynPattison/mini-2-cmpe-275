@@ -60,6 +60,30 @@ python peer.py --port 50051 --advertise 192.168.1.12:50051 --seeds-file hosts.tx
 Run `python peer.py --help` for every flag, including the timing flags (`--sync-interval`,
 `--heartbeat-interval`, `--fail-timeout`) and scripted workloads (`--workload random|counter`).
 
+## Sync modes (Variation 1: digest-first sync)
+
+`--sync-mode full|digest` (library: `Node(sync_mode=...)`) picks how anti-entropy rounds work. The
+default, `full`, is the baseline: every round sends the whole map both ways. In `digest` mode a round
+first sends a fingerprint of the map (its 32-byte SHA-256 state hash, cached until the map changes)
+with the `Digest` RPC. If the peer's hash matches, the maps are identical and the round ends after
+about 70 bytes; otherwise the full exchange runs exactly as in the baseline.
+
+```bash
+python peer.py --port 50051 --sync-mode digest
+```
+
+Fingerprints are compared in only two places: every periodic sync round, and the final sync in
+`leave()`. `Join`, push and heartbeats are unchanged. Every peer answers `Digest` in either mode.
+
+**Do not mix code versions in one group.** A peer built before this variation has no `Digest` RPC,
+so every digest round against it fails, and that failure is not retried as a full sync. Run the
+same commit on every peer.
+
+For measurements, `--arm digest` in `tools/sweep.py` and `tools/lanrun.py run` adds
+`--sync-mode digest` to every peer and stores results under `docs/results/measure/<scenario>/digest/`;
+`--arm baseline` (the default) adds nothing. `analyze.py` reports the run's `sync_mode` and, per
+busy/quiet segment, the share of rounds that ended at the fingerprint.
+
 ## Running several peers locally
 
 ```bash

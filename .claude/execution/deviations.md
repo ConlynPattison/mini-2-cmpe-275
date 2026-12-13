@@ -317,6 +317,39 @@ need (each laptop's first peer, then each laptop's second); it used to list each
   34% of writes delivered by supersession and about 48% stale reads. These are dry-run numbers on an
   unrecorded commit, not baseline data.
 
+### Variation 1: digest-first sync (`.claude/plan/V1_DIGEST_SYNC_PLAN.md`)
+
+Built 2026-12-13 on the local branch `var-1-digest-sync` (from `baseline-v3`), phases V1.0-V1.4.
+No deviations from the V1 plan (its §12 is empty). These are interpretations where it is loose:
+- **`state_hash()` uses the cache in both modes.** V1 plan §5 makes `state_hash()` return
+  `digest().hex()`, so on this branch `Status` calls (`status.py`, REPL `hash`) are cheaper than on
+  `baseline-v3`, in full mode too. The measurement tools poll `Status` only before and after a run's
+  window, so window metrics are not affected. The hash bytes are unchanged (pinned by
+  `test_state_hash_known_value` and `test_digest_of_empty_store_is_sha256_of_nothing`).
+- **`ms` in digest mode** (approved by the reviewer 2026-12-13). It is hashing time + the `Digest`
+  call + the `Sync` call if one runs. Building the `Sync` request is not timed in either mode (the
+  baseline's `ms` covers only the `Sync` call), so the arms stay comparable; timing the literal
+  "whole round" would add encoding time to digest mode only.
+- **A failed `Digest` call** logs `sync` with `ok=false`, `digest_match=null`, `sent=received=applied=0`,
+  `sent_bytes=received_bytes=0`, `digest_bytes` = the request's size, and its `hash_ms`.
+- **Matched rounds** log `sent`, `received`, `applied`, `sent_bytes` and `received_bytes` as 0
+  (V1 plan §6.2). Full-mode `sync` lines carry `digest_match=null`, `digest_bytes=0`, `hash_ms=0.0`.
+- **`hash_ms_p50`/`p95` in `analyze.py`** cover only rounds whose `digest_match` is not null (a
+  digest exchange that got an answer). Full-mode zeros would otherwise drag the percentiles down.
+  Failed `Digest` rounds still count toward `digest_bytes_total` and the byte totals.
+- **`sync_mode` in `analyze.py`** comes from each replica's `start` event. If some replicas name a
+  mode and others do not (old code), the run is `"mixed"` with a `mixed_sync_mode` flag.
+- **Arms.** `sweep.ARM_FLAGS` is the single list of arms; `lanrun.py` reuses it. A `run` dict without
+  `arm` (older coordinators, existing tests) is the baseline. Sessions T1-T7 never take arm flags:
+  they validate the baseline, and V1 plan §8.2 sends the arm only with scenarios.
+- **Mixed code is caught before a LAN run**: `lanrun.py run --check` already refuses laptops on
+  different commits, so a laptop still on `baseline-v3` (which would silently ignore `arm`) cannot
+  join a digest run. `analyze.py`'s `mixed`/`null` `sync_mode` is the second check.
+- **Tests.** The 160 tests from `baseline-v3` are unchanged; the digest-mode replication tests
+  repeat the mixed-workload body instead of parametrizing the existing test, to keep it untouched.
+  On the Windows dev laptop the suite (196 tests) takes about 8 minutes, against about 2 minutes on
+  the Mac; the time is in the live tests (store tests take about 3 s).
+
 ---
 
 ## 3. Platform findings
@@ -397,3 +430,7 @@ not replace T3-T7 on the LAN.
   timeouts are kept; stop is no longer affected (D7). Worth measuring in discovery (crash right after
   a write, join under heavy writes).
 - ~~Join larger than 4 MB~~: done in phase 3 (`test_join_and_push_larger_than_grpc_default_limit`).
+- **Variation 1 on the LAN.** `var-1-digest-sync` is on origin (pushed 2026-12-13; never merge it into
+  `main`, which stays the baseline). Before the digest arm's M1/M6 runs, every laptop checks it out
+  and runs the suite, the Mac included. Collection follows `docs/measurement-runbook.md`
+  ("Variation 1 arm"), after the baseline dataset.

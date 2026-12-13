@@ -170,3 +170,54 @@ and `offsets/`). Check the total size of `docs/results/measure/` after the first
 Claude Code then writes `docs/results/measure/SUMMARY.md`: for every scenario and cell, the median
 and min–max range across repeats of each headline metric, the logging-cost results, and every
 analysis flag raised.
+
+---
+
+## Variation 1 arm: digest-first sync
+
+Spec: `.claude/plan/V1_DIGEST_SYNC_PLAN.md` (§10). This arm reruns some of the scenarios above, with
+**the same parameters**, on code where every peer runs `--sync-mode digest`. Results go next to the
+baseline's, in `docs/results/measure/<scenario>/digest/`.
+
+### Before the first digest run
+
+1. **The baseline dataset is complete**, collected from `baseline-v3` as described above. Nothing in
+   this section changes how the baseline is collected.
+2. **Same branch everywhere.** The branch must be reachable from every laptop first (it is pushed,
+   or copied another way). Then on every laptop: `git fetch && git checkout var-1-digest-sync`, and
+   `python -m pytest -q` passes. No new packages are needed.
+3. **Restart the lanrun agents** after the checkout; `run --check` refuses laptops on different
+   commits or with an agent started on older code.
+4. **Never mix code versions.** A peer on `baseline-v3` has no `Digest` RPC, so digest rounds against
+   it fail and are not retried as full syncs.
+
+### Runs
+
+| Scenario | Status | Where | Command | Runs |
+|---|---|---|---|---|
+| M2 map size vs sync cost | **Required** | laptop 2 (as the baseline) | `python tools/sweep.py --scenario M2 --arm digest --repeats 3` | 9 |
+| M1 steady state | **Required** | laptop 1, helper | `python tools/lanrun.py run --scenario M1 --arm digest` | 3 |
+| M6a crash | Optional | laptop 1, helper | `python tools/lanrun.py run --scenario M6a --arm digest` | 3 |
+| M6b partition | Optional | by hand | as M6b above, with `--sync-mode digest` added to every peer command | 3 |
+
+For M6b by hand, put the run folder under `docs/results/measure/M6b/digest/`: `sweep.py --record`
+takes the arm from the folder name. `--arm` accepts only `baseline` and `digest`; the helper's
+sessions (T1–T7) always run the baseline and ignore it.
+
+### After each digest run
+
+Check that the run's analysis shows `"sync_mode": "digest"`. `"mixed"` (with a `mixed_sync_mode`
+flag) or `null` means some peer ran other code or missed the flag: note it in `V1_SUMMARY.md` and
+rerun that repeat.
+
+### What to compare (baseline vs digest, per scenario)
+
+From each run's `analysis.json` (`metrics.sync_cost.busy` / `.quiet`, `metrics.cpu`, and the
+delivery and convergence metrics):
+- sync bytes per round and per second (these include `digest_bytes`), busy and quiet;
+- `digest_match_share`, busy and quiet (expected: near 0 busy, near 1 quiet);
+- CPU per second, busy and quiet; `hash_ms_p50` / `hash_ms_p95` by map size (M2);
+- convergence time and delivery latency (expected: unchanged).
+
+Report the median and min–max across repeats, as for the baseline. Claude Code then writes
+`docs/results/measure/V1_SUMMARY.md`.

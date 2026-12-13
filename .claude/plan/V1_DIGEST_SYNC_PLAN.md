@@ -286,7 +286,7 @@ summary, deviations, open questions).
 
 | Phase | What changed from this plan | Why | Approved by |
 |---|---|---|---|
-| | | | |
+| V1.0-V1.4 | Nothing. Interpretations where the plan is loose (`ms` in digest mode, `hash_ms` percentiles, failed-`Digest` log fields, arm defaults) are in `.claude/execution/deviations.md`, "Variation 1". | — | — |
 
 ## 13. Concepts in this variation (for the report)
 
