@@ -12,7 +12,8 @@ disk before every phase. This branch is never merged into `main`; fixes on `main
 
 The baseline it builds on is specified by `.claude/plan/IMPLEMENTATION_PLAN.md` (Phases 0–5) and
 `.claude/plan/MEASUREMENT_PLAN.md` (Phase 6); both still apply to everything the variation does not change.
-Build only this variation: no doorbell or other UDP path, no other variation, no spreadsheet app.
+Build only this variation, which includes the UDP doorbell. Not the pure-UDP arm, no other variation, no
+spreadsheet app.
 
 `.claude/plan/Mini 2 Baseline Design.md` is the design doc behind the plan (the *why*). Do not consult
 or cite it unless something in the plan is truly unclear; where they differ, the plan wins.
