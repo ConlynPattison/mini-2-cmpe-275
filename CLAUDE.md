@@ -46,7 +46,9 @@ or cite it unless something in the plan is truly unclear; where they differ, the
 ### Shared-memory variation
 S0 (platform check) — done: `tools/shm_check.py` passes on Windows and the Mac.
 S1 (the ring) — done and reviewed: `mini2/ring.py`, `tests/test_ring.py`; 179 tests pass on Windows (about
-6 min). S2 (into the node) in progress.
+6 min).
+S2 (into the node) — done and reviewed: `transport="shm"` in `mini2/node.py`, `--transport` in `peer.py`,
+`tests/test_shm_replication.py`; 207 tests pass on Windows (about 6 min). S3 (measurement tools) in progress.
 Evidence: `.claude/execution/shm-notes.md`.
 
 ### Baseline (at `baseline-v3`, where this branch starts)
@@ -93,6 +95,7 @@ variation's in `.claude/execution/shm-notes.md` (and log its deviations in the v
 - LAN helper, every laptop: `python tools/lanrun.py agent --laptop N --allow <laptop 1 IP>`; then on laptop 1:
   `python tools/lanrun.py run --check`, `... run --session T1 ... T7`, `... run --scenario M1 M3 M5a M5b M6a`
 - Analyze one run's logs: `python tools/analyze.py <logs dir or logs.zip> [--offsets-before D --offsets-after D --ref-ip IP]`
+- Push through shared memory on one laptop: `python peer.py --transport shm ...` (default `grpc`)
 - Shared-memory platform check, once per OS: `python tools/shm_check.py`
 
 ## Layout
@@ -131,4 +134,6 @@ Claude Code working material (plan, skills, and the `design/`, `docs/`, `executi
 - LAN scenarios except M6b must be run with `tools/lanrun.py` in every arm; do not mix in hand-started runs (D16).
 - Ring header words: only through `memoryview.cast("Q")`, only by the ring's owner, in the order plan §6.1 gives.
   `RingReader.read()` must re-check `reserved` after copying. Never reorder or "simplify" these.
+- Testing the ring path: use a very long `sync_interval`, or sync repairs a lost push before the test can see it.
+  The sender merges waiting writes into one batch, which can be too large for a tiny test ring and go over gRPC.
 - With the REPL on, `peer.py` runs the workload in a thread (D8), so `mark`/`crash` work mid-workload.

@@ -10,6 +10,11 @@ one random alive peer, which repairs any lost push. A joining node copies a seed
 merges use the Store's last-writer-wins rule, so duplicated, reordered or late messages are
 harmless and every connected peer converges once writes stop.
 
+With `transport="shm"`, pushes to peers on the same laptop go through a shared-memory ring instead of
+gRPC, and a UDP doorbell wakes those peers (shared-memory plan §6). Everything else, including sync,
+still uses gRPC, and a peer that cannot use the ring gets gRPC pushes as before. With the default
+`transport="grpc"` none of that exists and the node behaves exactly like the baseline.
+
 Threads and locks: each of Store, Membership, OpLog and Node guards its own state with one lock,
 and no RPC is ever made while holding any of them. Remote failures (timeouts, unreachable peers)
 are caught and ignored; the next heartbeat or sync retries, so an unreachable peer never blocks
@@ -17,8 +22,10 @@ local work or corrupts data.
 """
 import json
 import os
+import platform
 import queue
 import random
+import socket
 import threading
 import time
 import uuid
@@ -26,11 +33,13 @@ from concurrent import futures
 from pathlib import Path
 
 import grpc
+from google.protobuf.message import DecodeError
 
 from mini2 import replica_pb2 as pb
 from mini2 import replica_pb2_grpc as pb_grpc
 from mini2.membership import Member, Membership
 from mini2.oplog import OpLog
+from mini2.ring import RING_CAPACITY, RingReader, RingWriter
 from mini2.store import Entry, Store
 
 PUSH_TIMEOUT = 1.0
@@ -41,6 +50,11 @@ FALLBACK_JOIN_TIMEOUT = 0.5  # seed fallback from the heartbeat thread (plan §6
 PROBE_EVERY = 5  # heartbeat ticks between probe/fallback attempts
 MAX_BATCH = 500  # entries per Push
 SERVER_WORKERS = 16
+
+# Shared-memory transport (shared-memory plan §6.4)
+DOORBELL_WAIT = 0.05  # longest wait for a doorbell before checking the rings anyway
+RING_CHECK_EVERY = 0.5  # seconds between looking for new rings to read and for peers that left
+RECORDS_PER_PASS = 64  # records read from one ring before moving to the next
 
 # gRPC rejects messages over 4 MB by default; full-state Sync/Join and 500-entry Push batches of
 # values up to 64 KB can exceed that. -1 removes the limit (plan §9; .claude/execution/deviations.md D4).
@@ -137,12 +151,20 @@ class Node:
         stats_interval: Seconds between `stats` op-log events (CPU, map size, outbox, membership
             counts) for offline measurement; 0 disables the stats thread (measurement plan §5.1).
         run_label: Free-form label recorded in the `start` event, so analysis can tell runs apart.
+        transport: "grpc" (the baseline) or "shm": pushes to peers on the same laptop go through shared
+            memory. Peers with different settings work together, using gRPC between them.
+
+    Raises:
+        ValueError: transport is not one of the two names.
     """
 
     def __init__(self, port: int = 0, host: str = "0.0.0.0", advertise: str | None = None,
                  seeds: list[str] = (), sync_interval: float = 2.0, heartbeat_interval: float = 1.0,
                  fail_timeout: float = 5.0, log_dir: str | None = None, drop_push_prob: float = 0.0,
-                 stats_interval: float = 0.0, run_label: str | None = None):
+                 stats_interval: float = 0.0, run_label: str | None = None,
+                 transport: str = "grpc"):
+        if transport not in ("grpc", "shm"):
+            raise ValueError(f"transport must be 'grpc' or 'shm', got {transport!r}")
         self.replica_id = uuid.uuid4().hex  # fresh every process start, never reused
         self.address: str | None = advertise  # final value set by start() once the port is bound
         self._port = port
@@ -155,9 +177,10 @@ class Node:
         self._drop_push_prob = drop_push_prob
         self._stats_interval = stats_interval
         self._run_label = run_label
+        self._transport = transport
 
-        # Guards _channels and the lifecycle flags. Local writes also hold it from the _leaving check
-        # through the enqueue, so once leave() sets _leaving no write can slip in behind its flush.
+        # Guards _channels, _readers and the lifecycle flags. Local writes also hold it from the _leaving
+        # check through the enqueue, so once leave() sets _leaving no write can slip in behind its flush.
         self._lock = threading.Lock()
         self._channels: dict[str, tuple[grpc.Channel, pb_grpc.ReplicaStub]] = {}
         self._started = False
@@ -171,6 +194,17 @@ class Node:
         self._membership: Membership | None = None
         self._oplog = OpLog(None, self.replica_id)
 
+        # Shared-memory transport; all unused with transport="grpc".
+        self._ring: RingWriter | None = None
+        self._readers: dict[str, RingReader] = {}  # rings of other local peers; changed by the ring thread
+        self._bad_rings: set[str] = set()  # unreadable rings, not to be opened again; ring thread only
+        self._bell: socket.socket | None = None  # receives doorbells
+        # Doorbells are sent on a second socket: on Windows, sending to a peer that has just died makes
+        # the next receive on the same socket fail (shared-memory plan §6.3).
+        self._ringer: socket.socket | None = None
+        self._sync_requests: queue.Queue[str | None] = queue.Queue()  # writers that overran us
+        self._sync_wanted: set[str] = set()  # the ids now in _sync_requests, so each waits only once
+
     # --- lifecycle ----------------------------------------------------------------------------
 
     def start(self) -> None:
@@ -181,8 +215,11 @@ class Node:
         seeds. Returns once the join attempt is over; other peers learn of us through gossip.
 
         Raises:
-            RuntimeError: start() was already called, or the port could not be bound.
+            RuntimeError: start() was already called, the port could not be bound, or transport="shm" on
+                a processor other than x86-64.
         """
+        if self._transport == "shm" and platform.machine().lower() not in ("amd64", "x86_64"):
+            raise RuntimeError(f"transport='shm' relies on x86-64 memory ordering, not {platform.machine()}")
         with self._lock:
             if self._started:
                 raise RuntimeError("Node.start() called twice")
@@ -198,13 +235,19 @@ class Node:
         self._membership = Membership(self.replica_id, self.address, self._fail_timeout)
         if self._log_dir is not None:
             self._oplog = OpLog(str(Path(self._log_dir) / f"{self.replica_id}.jsonl"), self.replica_id)
-        self._oplog.write("start", address=self.address, seeds=self._seeds, label=self._run_label)
+        self._oplog.write("start", address=self.address, seeds=self._seeds, label=self._run_label,
+                          transport=self._transport)
+        if self._transport == "shm":
+            self._open_ring()
         server.start()
 
         self._join_via_seeds(JOIN_TIMEOUT)
 
-        loops = [("sender", self._sender_loop), ("sync", self._sync_loop),
+        shm = self._transport == "shm"
+        loops = [("sender", self._sender_loop), ("sync", self._sync_loop_shm if shm else self._sync_loop),
                  ("heartbeat", self._heartbeat_loop)]
+        if shm:
+            loops.append(("ring", self._ring_loop))
         if self._stats_interval > 0:
             loops.append(("stats", self._stats_loop))
         for name, target in loops:
@@ -233,7 +276,7 @@ class Node:
         self._outbox.join()
         alive = self._membership.alive_peers()
         if alive:
-            self._sync_with(random.choice(alive))
+            self._sync_with(random.choice(alive), reason="leave")
         self._membership.mark_self_left()
         for peer in self._membership.alive_peers():
             self._send_heartbeat(peer.address)
@@ -254,6 +297,7 @@ class Node:
             channels = [channel for channel, _ in self._channels.values()]
             self._channels.clear()
         self._stop_event.set()
+        self._sync_requests.put(None)  # wakes _sync_loop_shm
         # Channels close before the threads are joined (plan §6.4 closes them last): closing cancels
         # in-flight calls, which on Windows could otherwise wait out a full timeout on a dead peer
         # and outlast the 2 s join (plan §9; .claude/execution/deviations.md D7).
@@ -263,6 +307,8 @@ class Node:
             thread.join(timeout=2.0)
         if self._server is not None:
             self._server.stop(grace=0.5).wait()
+        if self._ring is not None and not any(thread.is_alive() for thread in self._threads):
+            self._close_rings()
         self._oplog.write("stop")
         self._oplog.close()
 
@@ -465,21 +511,24 @@ class Node:
         """
         batch = pb.EntryBatch(entries=[entry_to_pb(k, e) for k, e in items])
         size = batch.ByteSize()  # once per batch; logged for measurement (measurement plan §5.1)
-        for peer in self._membership.alive_peers():
+        peers = self._membership.alive_peers()
+        if self._ring is not None:
+            peers = self._push_through_ring(batch, size, peers)
+        for peer in peers:
             if random.random() < self._drop_push_prob:
                 self._oplog.write("push_send", peer=peer.replica_id, entries=len(items), ok=False,
-                                  dropped=True, ms=0.0, bytes=0)
+                                  dropped=True, ms=0.0, bytes=0, via="grpc")
                 continue
             started = time.monotonic()
             ok = self._call(peer.address, "Push", batch, PUSH_TIMEOUT) is not None
             self._oplog.write("push_send", peer=peer.replica_id, entries=len(items), ok=ok, dropped=False,
-                              ms=round((time.monotonic() - started) * 1000, 3), bytes=size)
+                              ms=round((time.monotonic() - started) * 1000, 3), bytes=size, via="grpc")
 
-    def _sync_with(self, peer: Member) -> bool:
+    def _sync_with(self, peer: Member, reason: str = "periodic") -> bool:
         """Run one anti-entropy round: send our full map to peer, merge the full map it returns.
 
-        Logs a `sync` event (initiator side). Returns False if the call failed; the next round
-        retries with another random peer.
+        Logs a `sync` event (initiator side) with its reason: "periodic", "overrun" or "leave". Returns
+        False if the call failed; the next round retries with another random peer.
         """
         snapshot = self._store.snapshot()
         request = pb.EntryBatch(entries=[entry_to_pb(k, e) for k, e in snapshot.items()])
@@ -488,12 +537,13 @@ class Node:
         ms = round((time.monotonic() - started) * 1000, 3)
         if reply is None:
             self._oplog.write("sync", peer=peer.replica_id, sent=len(snapshot), received=0, applied=0,
-                              ok=False, ms=ms, sent_bytes=request.ByteSize(), received_bytes=0)
+                              ok=False, ms=ms, sent_bytes=request.ByteSize(), received_bytes=0,
+                              reason=reason)
             return False
         applied = self._merge_entries(entries_from_pb(reply.entries), source="sync")
         self._oplog.write("sync", peer=peer.replica_id, sent=len(snapshot), received=len(reply.entries),
                           applied=len(applied), ok=True, ms=ms, sent_bytes=request.ByteSize(),
-                          received_bytes=reply.ByteSize())
+                          received_bytes=reply.ByteSize(), reason=reason)
         return True
 
     # --- background threads -------------------------------------------------------------------
@@ -579,22 +629,206 @@ class Node:
                 self._oplog.write("member", peer=rid, address=addresses[rid], status=current[rid])
         return current
 
+    # --- shared-memory transport (shared-memory plan §6); unused with transport="grpc" ---------
+
+    def _open_ring(self) -> None:
+        """Create our ring and doorbell. Called before serving, so a peer that finds us finds the ring."""
+        self._bell = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._bell.bind(("127.0.0.1", 0))  # loopback only: no data and no firewall prompt
+        self._bell.settimeout(DOORBELL_WAIT)
+        self._ringer = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._ringer.setblocking(False)
+        self._ring = RingWriter(self.replica_id, self._bell.getsockname()[1], RING_CAPACITY)
+        self._log_ring("created")
+
+    def _close_rings(self) -> None:
+        """Release all shared memory and sockets. Only after every thread that uses them has ended."""
+        for reader in self._readers.values():
+            reader.close()
+        self._readers.clear()
+        self._ring.close()
+        self._bell.close()
+        self._ringer.close()
+
+    def _log_ring(self, state: str, peer: str | None = None, lost_bytes: int = 0) -> None:
+        self._oplog.write("ring", state=state, peer=peer, lost_bytes=lost_bytes)
+
+    def _push_through_ring(self, batch: pb.EntryBatch, size: int, peers: list[Member]) -> list[Member]:
+        """Write the batch to our ring once for all peers that read it; return the peers left for gRPC.
+
+        Runs on the sender thread. A ring push is not acknowledged: `ok` in its push_send lines means
+        written, and `ms` does not include the receiver's merge, unlike for gRPC. A reader that misses
+        it is repaired by a sync. All peers are returned if the batch is too large for the ring.
+        """
+        with self._lock:  # the ring thread closes readers under this lock
+            ports = {peer.replica_id: reader.doorbell_port for peer in peers
+                     if (reader := self._readers.get(peer.replica_id)) and reader.lists(self.replica_id)}
+        if not ports:
+            return peers
+        # One roll for all of them: a single write serves every reader.
+        dropped = random.random() < self._drop_push_prob
+        started = time.monotonic()
+        if not dropped:
+            if not self._ring.write(batch.SerializeToString()):
+                self._log_ring("oversize")
+                return peers
+            self._ring_doorbells(ports.values())
+        ms = round((time.monotonic() - started) * 1000, 3)
+        for peer in ports:
+            self._oplog.write("push_send", peer=peer, entries=len(batch.entries), ok=not dropped,
+                              dropped=dropped, ms=0.0 if dropped else ms, bytes=0 if dropped else size,
+                              via="shm")
+        return [peer for peer in peers if peer.replica_id not in ports]
+
+    def _ring_doorbells(self, ports) -> None:
+        """Wake the peers waiting on these local UDP ports. The packet's content means nothing.
+
+        Errors are ignored: a peer that misses its doorbell looks at the rings within DOORBELL_WAIT.
+        """
+        for port in ports:
+            try:
+                self._ringer.sendto(b"!", ("127.0.0.1", port))
+            except OSError:
+                pass
+
+    def _ring_loop(self) -> None:
+        """Read the other local peers' rings, waiting for a doorbell when there is nothing new.
+
+        Never makes an RPC: while waiting for one, the rings would overrun us. However the loop ends, it
+        first withdraws from every ring, so that the writers go back to gRPC.
+        """
+        next_check = 0.0
+        try:
+            while not self._stop_event.is_set():
+                if time.monotonic() >= next_check:
+                    self._update_rings()
+                    next_check = time.monotonic() + RING_CHECK_EVERY
+                # A list, not any(...) directly: every ring must get its turn in every pass.
+                if not any([self._read_ring(peer) for peer in list(self._readers)]):
+                    try:
+                        self._bell.recv(16)
+                    except OSError:  # includes the timeout
+                        pass
+        except Exception:
+            self._log_ring("failed")
+            raise  # a bug: let threading print it
+        finally:
+            for peer in self._readers:
+                self._ring.remove_source(peer)
+
+    def _update_rings(self) -> None:
+        """Start reading the rings of new local peers and finish with those of peers that left.
+
+        A peer on the same laptop has the same IP in its address. One without a ring (it uses gRPC, or is
+        still starting) is tried again next time. Rings of `gone` peers stay open: the peer may only have
+        been paused, and an open ring costs almost nothing.
+        """
+        statuses = self._membership.statuses()
+        for peer in [p for p in self._readers if statuses[p] == "left"]:
+            # It announced `left` after its last write, so once the ring is empty nothing can follow.
+            while peer in self._readers and self._read_ring(peer):
+                pass
+            if peer in self._readers:
+                self._drop_ring(peer, "detached")
+        our_ip = self.address.rsplit(":", 1)[0]
+        for member in self._membership.alive_peers():
+            peer = member.replica_id
+            if member.address.rsplit(":", 1)[0] != our_ip or peer in self._readers or peer in self._bad_rings:
+                continue
+            try:
+                reader = RingReader(peer)
+            except (OSError, ValueError):
+                continue
+            with self._lock:
+                self._readers[peer] = reader
+            # After opening, never before: the peer stops using gRPC for us as soon as it sees this, and
+            # opening is what fixes the position from which we read.
+            self._ring.add_source(peer)
+            self._log_ring("attached", peer)
+
+    def _read_ring(self, peer: str) -> bool:
+        """Merge up to RECORDS_PER_PASS batches from one peer's ring; return False if it had nothing new.
+
+        If the writer overran us, the skipped batches are fetched by asking the sync thread for a sync
+        with that peer. Our position is already past them, and a peer stores an entry before pushing it,
+        so a sync started from now on covers everything skipped. An unreadable ring is abandoned for good.
+        """
+        reader = self._readers[peer]
+        lost_before = reader.lost_bytes
+        merged = 0
+        try:
+            while merged < RECORDS_PER_PASS and (data := reader.read()) is not None:
+                entries = entries_from_pb(pb.EntryBatch.FromString(data).entries)
+                self._merge_entries(entries, source="push", via="shm")
+                merged += 1
+        except (ValueError, DecodeError):
+            self._bad_rings.add(peer)
+            self._drop_ring(peer, "failed")
+            self._request_sync(peer)
+            return True
+        lost = reader.lost_bytes - lost_before
+        if lost:
+            self._log_ring("overrun", peer, lost)
+            self._request_sync(peer)
+        return merged > 0 or lost > 0
+
+    def _drop_ring(self, peer: str, state: str) -> None:
+        """Stop reading a peer's ring and log why; the peer uses gRPC for us from then on."""
+        self._ring.remove_source(peer)
+        with self._lock:
+            reader = self._readers.pop(peer)
+            reader.close()
+        self._log_ring(state, peer)
+
+    def _request_sync(self, peer: str) -> None:
+        """Ask the sync thread for a sync with this peer, unless one is already waiting."""
+        if peer not in self._sync_wanted:
+            self._sync_wanted.add(peer)
+            self._sync_requests.put(peer)
+
+    def _sync_loop_shm(self) -> None:
+        """Do what `_sync_loop` does, and also sync at once with a peer whose ring overran us.
+
+        Requested syncs do not shift the periodic ones.
+        """
+        due = time.monotonic() + self._sync_interval
+        while not self._stop_event.is_set():
+            # Checked first, so that a steady stream of requests cannot hold up the periodic sync.
+            if time.monotonic() >= due:
+                alive = self._membership.alive_peers()
+                if alive:
+                    self._sync_with(random.choice(alive))
+                due = time.monotonic() + self._sync_interval
+            try:
+                wanted = self._sync_requests.get(timeout=max(0.0, due - time.monotonic()))
+            except queue.Empty:
+                continue
+            # Before the sync starts: an overrun from here on may not be covered by it and must ask again.
+            self._sync_wanted.discard(wanted)
+            peer = next((m for m in self._membership.alive_peers() if m.replica_id == wanted), None)
+            if peer is not None:  # otherwise it died; the periodic syncs with others have to do
+                self._sync_with(peer, reason="overrun")
+
     # --- merging remote data ------------------------------------------------------------------
 
-    def _merge_entries(self, entries: dict[str, Entry], source: str) -> list[str]:
-        """Merge remote entries into the store and log an `apply` event for each changed key."""
+    def _merge_entries(self, entries: dict[str, Entry], source: str, via: str | None = None) -> list[str]:
+        """Merge remote entries into the store and log an `apply` event for each changed key.
+
+        via names the transport of a push ("grpc" or "shm") and is logged only for pushes.
+        """
         changed = self._store.merge(entries)
+        extra = {} if via is None else {"via": via}
         for key in changed:
             entry = entries[key]
             self._oplog.write("apply", key=key, ts=entry.ts, writer=entry.replica,
-                              deleted=entry.value is None, source=source)
+                              deleted=entry.value is None, source=source, **extra)
         return changed
 
     # --- gRPC handlers (run on server pool threads) --------------------------------------------
 
     def _on_push(self, request: pb.EntryBatch) -> pb.Ack:
         """Merge pushed entries; stale or duplicate entries are ignored by the merge rule."""
-        self._merge_entries(entries_from_pb(request.entries), source="push")
+        self._merge_entries(entries_from_pb(request.entries), source="push", via="grpc")
         return pb.Ack()
 
     def _on_sync(self, request: pb.EntryBatch) -> pb.EntryBatch:

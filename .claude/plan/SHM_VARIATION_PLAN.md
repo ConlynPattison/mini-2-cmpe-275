@@ -393,7 +393,7 @@ its numbers and verdict, the limit on what we can claim (§3), and every flag ra
 |---|---|---|
 | S0 Platform check | done: passes on laptop 2 (Windows) and the Mac | 2026-12-13 |
 | S1 Ring | done on Windows (179 tests pass); suite not yet run on the Mac | 2026-12-13 |
-| S2 Node integration | not started | |
+| S2 Node integration | done on Windows (207 tests pass); suite not yet run on the Mac | 2026-12-13 |
 | S3 Measurement tools | not started | |
 | S4 Collect and report | blocked on the baseline dataset | |
 
