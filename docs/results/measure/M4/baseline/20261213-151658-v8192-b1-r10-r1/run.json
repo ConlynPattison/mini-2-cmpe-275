@@ -1,0 +1,75 @@
+{
+  "scenario": "M4",
+  "cell": "v8192-b1-r10",
+  "arm": "baseline",
+  "repeat": 1,
+  "label": "M4-v8192-b1-r10-r1",
+  "started_at": 1797203818.484854,
+  "environment": {
+    "commit": "f08fe59ae1e599c07f0f56e1d7026ca39b40c593",
+    "dirty": false,
+    "host": "Cameron-Laptop",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.17",
+    "cpu_count": 24,
+    "clock_monotonic": {
+      "implementation": "QueryPerformanceCounter()",
+      "resolution": 1e-07,
+      "adjustable": false,
+      "monotonic": true
+    },
+    "clock_time": {
+      "implementation": "GetSystemTimePreciseAsFileTime()",
+      "resolution": 1e-07,
+      "adjustable": true,
+      "monotonic": false
+    },
+    "grpcio": "1.86.0",
+    "protobuf": "7.37.0"
+  },
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "b522bf85117f4c3bb473fd7a7da3201b",
+      "address": "127.0.0.1:55376",
+      "seed": 100,
+      "args": [
+        "--read-rate",
+        "200",
+        "--keys",
+        "100",
+        "--duration",
+        "3600"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 1,
+      "replica_id": "476b75396ac54c9faa25cdbb3cc736f6",
+      "address": "127.0.0.1:55377",
+      "seed": 101,
+      "args": [
+        "--workload",
+        "random",
+        "--value-size",
+        "8192",
+        "--burst",
+        "1",
+        "--rate",
+        "10",
+        "--keys",
+        "100",
+        "--duration",
+        "20",
+        "--linger",
+        "5"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "b522bf85  127.0.0.1:55376        entries=88 tombstones=0 hash=720d128a7f23 alive=1 gone=0 left=0\n476b7539  127.0.0.1:55377        entries=88 tombstones=0 hash=720d128a7f23 alive=1 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797203845.0946052,
+  "analysis_ok": true
+}

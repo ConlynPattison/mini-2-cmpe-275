@@ -1,0 +1,45 @@
+{
+  "run": {
+    "kind": "M5a",
+    "cell": null,
+    "repeat": 4,
+    "stamp": "20261213-132719"
+  },
+  "started_at": 1797197239.521755,
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "df59d046b2ec4def947698184186ffc9",
+      "command": "python peer.py --port 50051 --advertise 192.168.1.11:50051 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir /Users/conlynpattison/Documents/GitHub/CMPE275/mini-2/logs/lanrun/20261213-132719-M5a-r4 --run-label M5a-r4 --seed 400"
+    },
+    {
+      "index": 1,
+      "replica_id": "e4ca0f07cd67442f8765526d2f886e87",
+      "command": "python peer.py --port 50051 --advertise 192.168.1.12:50051 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir C:\\Users\\cghae\\SJSU\\CMPE275\\Mini2\\Baseline\\mini-2-cmpe-275\\logs\\lanrun\\20261213-132719-M5a-r4 --run-label M5a-r4 --seed 401"
+    },
+    {
+      "index": 2,
+      "replica_id": "dc6b8d83f52a418ab64b845484a626c4",
+      "command": "python peer.py --port 50051 --advertise 192.168.1.13:50051 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir C:\\Users\\richi\\Desktop\\githubrepos\\cmpe275\\mini-2-cmpe-275\\logs\\lanrun\\20261213-132719-M5a-r4 --run-label M5a-r4 --seed 402"
+    },
+    {
+      "index": 3,
+      "replica_id": "81be628c1cd544b0ba772e1cf61d62d7",
+      "command": "python peer.py --port 50052 --advertise 192.168.1.11:50052 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir /Users/conlynpattison/Documents/GitHub/CMPE275/mini-2/logs/lanrun/20261213-132719-M5a-r4 --run-label M5a-r4 --seed 403"
+    },
+    {
+      "index": 4,
+      "replica_id": "04fa959de4da4c70a8b28ebffbe920cd",
+      "command": "python peer.py --port 50052 --advertise 192.168.1.12:50052 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir C:\\Users\\cghae\\SJSU\\CMPE275\\Mini2\\Baseline\\mini-2-cmpe-275\\logs\\lanrun\\20261213-132719-M5a-r4 --run-label M5a-r4 --seed 404"
+    },
+    {
+      "index": 5,
+      "replica_id": "ec03b72aede54e6c93fe7aa2fcf52a5d",
+      "command": "python peer.py --port 50052 --advertise 192.168.1.13:50052 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir C:\\Users\\richi\\Desktop\\githubrepos\\cmpe275\\mini-2-cmpe-275\\logs\\lanrun\\20261213-132719-M5a-r4 --run-label M5a-r4 --seed 405"
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "df59d046  192.168.1.11:50051     entries=0 tombstones=0 hash=e3b0c44298fc alive=5 gone=0 left=0\ne4ca0f07  192.168.1.12:50051     entries=0 tombstones=0 hash=e3b0c44298fc alive=5 gone=0 left=0\ndc6b8d83  192.168.1.13:50051     entries=0 tombstones=0 hash=e3b0c44298fc alive=5 gone=0 left=0\n81be628c  192.168.1.11:50052     entries=0 tombstones=0 hash=e3b0c44298fc alive=5 gone=0 left=0\n04fa959d  192.168.1.12:50052     entries=0 tombstones=0 hash=e3b0c44298fc alive=5 gone=0 left=0\nec03b72a  192.168.1.13:50052     entries=0 tombstones=0 hash=e3b0c44298fc alive=5 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797197271.7755258
+}
