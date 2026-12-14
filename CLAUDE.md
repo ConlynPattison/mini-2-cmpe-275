@@ -12,8 +12,9 @@ disk before every phase. This branch is never merged into `main`; fixes on `main
 
 The baseline it builds on is specified by `.claude/plan/IMPLEMENTATION_PLAN.md` (Phases 0–5) and
 `.claude/plan/MEASUREMENT_PLAN.md` (Phase 6); both still apply to everything the variation does not change.
-Build only this variation, which includes the UDP doorbell. Not the pure-UDP arm, no other variation, no
-spreadsheet app.
+Build only this variation, which includes the UDP doorbell, and the spreadsheet demo (`sheet.py`), specified by
+`.claude/plan/SPREADSHEET_DEMO_DESIGN.md`. Not the pure-UDP arm, no other variation. The demo must not change `mini2/`
+or `peer.py`: the results belong to the code tagged `shm-v1`.
 
 `.claude/plan/Mini 2 Baseline Design.md` is the design doc behind the plan (the *why*). Do not consult
 or cite it unless something in the plan is truly unclear; where they differ, the plan wins.
@@ -56,6 +57,11 @@ S4 (collect and report) — collected 2026-12-13 from `shm-v1`, 156 good runs; w
 reduced set: six M4 cells, all of M7, no M3L (plan §7.2, §11). Report: `docs/results/measure/SHM-REPORT.md`; tables:
 `shm-control.md` and `shm-comparison.md` beside it.
 Evidence: `.claude/execution/shm-notes.md`.
+
+### Spreadsheet demo
+Built 2026-12-13; waiting for review. `sheet.py`, `tests/test_sheet.py`, `docs/demo-runbook.md`; 241 tests pass on the
+Mac (about 3 min).
+Not yet run on Windows, across laptops, or with a cable pulled (design §9, step 3).
 
 ### Baseline (at `baseline-v3`, where this branch starts)
 Phase 0 (scaffold) — done and reviewed.
@@ -104,11 +110,12 @@ variation's in `.claude/execution/shm-notes.md` (and log its deviations in the v
 - Push through shared memory on one laptop: `python peer.py --transport shm ...` (default `grpc`)
 - Both transports in turn: `python tools/sweep.py --scenario M3L|M4|M7 --transport grpc shm`, and
   `python tools/lanrun.py run --scenario M1 M6a --transport grpc shm`; then `python tools/compare.py grpc shm`
+- Spreadsheet demo, once per terminal window: `python sheet.py` (with `hosts.txt`) or `python sheet.py --local`
 - Shared-memory platform check, once per OS: `python tools/shm_check.py`
 
 ## Layout
-See `.claude/plan/IMPLEMENTATION_PLAN.md` §4, plus `.claude/plan/SHM_VARIATION_PLAN.md` §5 for this branch. Do not
-add modules without asking.
+See `.claude/plan/IMPLEMENTATION_PLAN.md` §4, plus `.claude/plan/SHM_VARIATION_PLAN.md` §5 for this branch
+and `.claude/plan/SPREADSHEET_DEMO_DESIGN.md` §9 for the demo. Do not add modules without asking.
 The plan and design doc live in `.claude/plan/`, not at the repo root as §4 shows (reviewer decision).
 Claude Code working material (plan, skills, and the `design/`, `docs/`, `execution/` folders) lives under `.claude/`.
 

@@ -88,6 +88,16 @@ gone or left), then `CONVERGED` (exit 0) if every reachable peer has the same st
 `tools/lanrun.py` runs most LAN sessions and scenarios from one laptop.
 `python tools/netcheck.py --hosts hosts.txt` measures round-trip times and clock offsets to every peer.
 
+## Spreadsheet demo
+
+```bash
+python sheet.py --local     # in two or more terminal windows of at least 80 x 24
+```
+
+A shared grid in the terminal: edits in one window light up in the others, and editing keeps working while the
+network is down. Across laptops, run `python sheet.py` with the `hosts.txt` from the LAN setup.
+`docs/demo-runbook.md` has the keys, the setup and a script for presenting it.
+
 ## Measuring
 
 `docs/measurement-runbook.md` collects the baseline dataset (scenarios M1–M6). `tools/sweep.py`
