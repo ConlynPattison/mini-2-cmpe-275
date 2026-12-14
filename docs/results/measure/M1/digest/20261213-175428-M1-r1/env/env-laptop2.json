@@ -1,0 +1,22 @@
+{
+  "commit": "271781de32d1a591cb4d1a087c0483e9df9dbe31",
+  "dirty": false,
+  "host": "Cameron-Laptop",
+  "os": "Windows-11-10.0.26300-SP0",
+  "python": "3.13.17",
+  "cpu_count": 24,
+  "clock_monotonic": {
+    "implementation": "QueryPerformanceCounter()",
+    "resolution": 1e-07,
+    "adjustable": false,
+    "monotonic": true
+  },
+  "clock_time": {
+    "implementation": "GetSystemTimePreciseAsFileTime()",
+    "resolution": 1e-07,
+    "adjustable": true,
+    "monotonic": false
+  },
+  "grpcio": "1.86.0",
+  "protobuf": "7.37.0"
+}

@@ -1,0 +1,82 @@
+{
+  "scenario": "M2",
+  "cell": "keys1000",
+  "arm": "digest",
+  "repeat": 1,
+  "label": "M2-keys1000-r1",
+  "started_at": 1797214243.580543,
+  "environment": {
+    "commit": "271781de32d1a591cb4d1a087c0483e9df9dbe31",
+    "dirty": false,
+    "host": "Conlyns-MacBook-Pro.local",
+    "os": "macOS-14.8.9-x86_64-i386-64bit-Mach-O",
+    "python": "3.13.7",
+    "cpu_count": 12,
+    "clock_monotonic": {
+      "implementation": "mach_absolute_time()",
+      "resolution": 1e-09,
+      "adjustable": false,
+      "monotonic": true
+    },
+    "clock_time": {
+      "implementation": "clock_gettime(CLOCK_REALTIME)",
+      "resolution": 1.0000000000000002e-06,
+      "adjustable": true,
+      "monotonic": false
+    },
+    "grpcio": "1.86.0",
+    "protobuf": "7.37.0"
+  },
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "89c37bc151434e87afd5714fb131a0b5",
+      "address": "127.0.0.1:62868",
+      "seed": 100,
+      "args": [
+        "--workload",
+        "fill",
+        "--keys",
+        "1000",
+        "--value-size",
+        "100",
+        "--rate",
+        "50",
+        "--burst",
+        "100",
+        "--linger",
+        "60",
+        "--sync-mode",
+        "digest"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 1,
+      "replica_id": "c78029f1fd0a4900949b05fc157e6c89",
+      "address": "127.0.0.1:62871",
+      "seed": 101,
+      "args": [
+        "--sync-mode",
+        "digest"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 2,
+      "replica_id": "9ffc5b18f42e4995bc19888d1eba0e5d",
+      "address": "127.0.0.1:62874",
+      "seed": 102,
+      "args": [
+        "--sync-mode",
+        "digest"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "89c37bc1  127.0.0.1:62868        entries=1000 tombstones=0 hash=cd3378c58954 alive=2 gone=0 left=0\nc78029f1  127.0.0.1:62871        entries=1000 tombstones=0 hash=cd3378c58954 alive=2 gone=0 left=0\n9ffc5b18  127.0.0.1:62874        entries=1000 tombstones=0 hash=cd3378c58954 alive=2 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797214304.902422,
+  "analysis_ok": true
+}

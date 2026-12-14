@@ -69,8 +69,8 @@ and plan; V1.1 `Store.digest()` (generation-checked cache,
 step in `_sync_with`, `_on_digest`, `peer.py --sync-mode`; V1.3 `sweep.ARM_FLAGS`, `--arm baseline|digest`
 in `sweep.py` and `lanrun.py`, digest fields and `sync_mode` in `analyze.py`; V1.4 docs (README, digest-arm
 section of the measurement runbook, V1 interpretations in `deviations.md`). 196 tests pass on Windows
-(about 8 min). No deviations. Collection (M2, M1 required; M6a, M6b optional) follows the baseline dataset
-and needs the branch checked out on every laptop first.
+(about 8 min). No deviations. Collected 2026-12-13 from `271781d`: M1 on the LAN, M2 on laptop 2 and
+also on the Mac, 21 good runs; M6a and M6b not run. Results: `docs/results/measure/V1_SUMMARY.md`, waiting for review.
 
 Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;
 add to it whenever the implementation departs from or interprets the plan (and log deviations in §9).

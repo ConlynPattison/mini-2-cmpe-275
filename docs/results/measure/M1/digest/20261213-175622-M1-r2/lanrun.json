@@ -1,0 +1,46 @@
+{
+  "run": {
+    "kind": "M1",
+    "cell": null,
+    "repeat": 2,
+    "stamp": "20261213-175622",
+    "arm": "digest"
+  },
+  "started_at": 1797213382.72998,
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "38139109e427458a966aec98fa1671a3",
+      "command": "python peer.py --port 50051 --advertise 192.168.1.11:50051 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir /Users/conlynpattison/Documents/GitHub/CMPE275/mini-2/logs/lanrun/20261213-175622-M1-r2 --run-label M1-r2 --workload random --rate 20 --value-size 100 --keys 1000 --read-rate 20 --duration 60 --linger 30 --sync-mode digest --seed 200"
+    },
+    {
+      "index": 1,
+      "replica_id": "2fd8d89bff794e769197144ce815e177",
+      "command": "python peer.py --port 50051 --advertise 192.168.1.12:50051 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir C:\\Users\\cghae\\SJSU\\CMPE275\\Mini2\\Baseline\\mini-2-cmpe-275\\logs\\lanrun\\20261213-175622-M1-r2 --run-label M1-r2 --workload random --rate 20 --value-size 100 --keys 1000 --read-rate 20 --duration 60 --linger 30 --sync-mode digest --seed 201"
+    },
+    {
+      "index": 2,
+      "replica_id": "1bcdf1780c6943f2be1b88a223380d3b",
+      "command": "python peer.py --port 50051 --advertise 192.168.1.13:50051 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir C:\\Users\\richi\\Desktop\\githubrepos\\cmpe275\\mini-2-cmpe-275\\logs\\lanrun\\20261213-175622-M1-r2 --run-label M1-r2 --workload random --rate 20 --value-size 100 --keys 1000 --read-rate 20 --duration 60 --linger 30 --sync-mode digest --seed 202"
+    },
+    {
+      "index": 3,
+      "replica_id": "6fa3deb399e545058973fb6c9a45d53c",
+      "command": "python peer.py --port 50052 --advertise 192.168.1.11:50052 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir /Users/conlynpattison/Documents/GitHub/CMPE275/mini-2/logs/lanrun/20261213-175622-M1-r2 --run-label M1-r2 --workload random --rate 20 --value-size 100 --keys 1000 --read-rate 20 --duration 60 --linger 30 --sync-mode digest --seed 203"
+    },
+    {
+      "index": 4,
+      "replica_id": "5590434777cb42b18aaaf080075d79a5",
+      "command": "python peer.py --port 50052 --advertise 192.168.1.12:50052 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir C:\\Users\\cghae\\SJSU\\CMPE275\\Mini2\\Baseline\\mini-2-cmpe-275\\logs\\lanrun\\20261213-175622-M1-r2 --run-label M1-r2 --workload random --rate 20 --value-size 100 --keys 1000 --read-rate 20 --duration 60 --linger 30 --sync-mode digest --seed 204"
+    },
+    {
+      "index": 5,
+      "replica_id": "85a469fb549a43f99ab6f7b734021227",
+      "command": "python peer.py --port 50052 --advertise 192.168.1.13:50052 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir C:\\Users\\richi\\Desktop\\githubrepos\\cmpe275\\mini-2-cmpe-275\\logs\\lanrun\\20261213-175622-M1-r2 --run-label M1-r2 --workload random --rate 20 --value-size 100 --keys 1000 --read-rate 20 --duration 60 --linger 30 --sync-mode digest --seed 205"
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "38139109  192.168.1.11:50051     entries=999 tombstones=0 hash=fe3d60365648 alive=5 gone=0 left=0\n2fd8d89b  192.168.1.12:50051     entries=999 tombstones=0 hash=fe3d60365648 alive=5 gone=0 left=0\n1bcdf178  192.168.1.13:50051     entries=999 tombstones=0 hash=fe3d60365648 alive=5 gone=0 left=0\n6fa3deb3  192.168.1.11:50052     entries=999 tombstones=0 hash=fe3d60365648 alive=5 gone=0 left=0\n55904347  192.168.1.12:50052     entries=999 tombstones=0 hash=fe3d60365648 alive=5 gone=0 left=0\n85a469fb  192.168.1.13:50052     entries=999 tombstones=0 hash=fe3d60365648 alive=5 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797213495.916856
+}

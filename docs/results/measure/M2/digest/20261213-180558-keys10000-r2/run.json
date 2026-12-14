@@ -1,0 +1,82 @@
+{
+  "scenario": "M2",
+  "cell": "keys10000",
+  "arm": "digest",
+  "repeat": 2,
+  "label": "M2-keys10000-r2",
+  "started_at": 1797213958.480153,
+  "environment": {
+    "commit": "271781de32d1a591cb4d1a087c0483e9df9dbe31",
+    "dirty": false,
+    "host": "Cameron-Laptop",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.17",
+    "cpu_count": 24,
+    "clock_monotonic": {
+      "implementation": "QueryPerformanceCounter()",
+      "resolution": 1e-07,
+      "adjustable": false,
+      "monotonic": true
+    },
+    "clock_time": {
+      "implementation": "GetSystemTimePreciseAsFileTime()",
+      "resolution": 1e-07,
+      "adjustable": true,
+      "monotonic": false
+    },
+    "grpcio": "1.86.0",
+    "protobuf": "7.37.0"
+  },
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "da17a028d05241b196c1a1992f03d9f7",
+      "address": "127.0.0.1:61359",
+      "seed": 200,
+      "args": [
+        "--workload",
+        "fill",
+        "--keys",
+        "10000",
+        "--value-size",
+        "100",
+        "--rate",
+        "50",
+        "--burst",
+        "100",
+        "--linger",
+        "60",
+        "--sync-mode",
+        "digest"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 1,
+      "replica_id": "3d56692eb9b24675a70360d0332fff0a",
+      "address": "127.0.0.1:61360",
+      "seed": 201,
+      "args": [
+        "--sync-mode",
+        "digest"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 2,
+      "replica_id": "815f292834984285906f4986bb1d7c6a",
+      "address": "127.0.0.1:61363",
+      "seed": 202,
+      "args": [
+        "--sync-mode",
+        "digest"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "da17a028  127.0.0.1:61359        entries=10000 tombstones=0 hash=f051a42824de alive=2 gone=0 left=0\n3d56692e  127.0.0.1:61360        entries=10000 tombstones=0 hash=f051a42824de alive=2 gone=0 left=0\n815f2928  127.0.0.1:61363        entries=10000 tombstones=0 hash=f051a42824de alive=2 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797214021.6009495,
+  "analysis_ok": true
+}

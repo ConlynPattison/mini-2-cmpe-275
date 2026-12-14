@@ -287,6 +287,7 @@ summary, deviations, open questions).
 | Phase | What changed from this plan | Why | Approved by |
 |---|---|---|---|
 | V1.0-V1.4 | Nothing. Interpretations where the plan is loose (`ms` in digest mode, `hash_ms` percentiles, failed-`Digest` log fields, arm defaults) are in `.claude/execution/deviations.md`, "Variation 1". | — | — |
+| Measurement | M2 was also run on the Mac, and the optional M6a and M6b were not run. | M2 has no baseline on the Mac, so those runs only support laptop 2's. Data collection ended 2026-12-13. | Reviewer, 2026-12-13 |
 
 ## 13. Concepts in this variation (for the report)
 
