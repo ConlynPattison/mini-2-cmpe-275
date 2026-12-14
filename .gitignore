@@ -5,3 +5,4 @@ hosts.txt
 # Raw logs of the shared-memory variation stay out of git (about 150 MB); see docs/shm-runbook.md
 docs/results/measure/*/grpc/*/logs.zip
 docs/results/measure/*/shm/*/logs.zip
+docs/results/measure/M1/superseded/*/logs.zip

@@ -4,13 +4,12 @@ This collects the data that compares shared memory with gRPC for pushes between 
 Every scenario runs with both transports, taking turns automatically. Everything is scripted: nobody starts peers
 or copies LAN logs by hand, and no cable has to be pulled.
 
-The plan behind it is `.claude/plan/SHM_VARIATION_PLAN.md`. Laptop 2 runs a reduced set to save time: six M4 cells
+The plan behind it is `.claude/plan/SHM_VARIATION_PLAN.md`. Both laptops run a reduced set to save time: six M4 cells
 and no M3L (plan §7.2 and §11). The copy of this page inside the `shm-v1` tag still shows the full set; this one wins.
 
 | Scenario | Where | Runs | Time |
 |---|---|---|---|
-| M4 transport sweep | laptop 1 (Mac): all 15 cells | 90 | ~40 min, unattended |
-| M4 transport sweep | laptop 2: six cells | 36 | ~16 min, unattended |
+| M4 transport sweep, six cells | laptop 1 (Mac) and laptop 2 | 36 on each | ~16 min on each, unattended |
 | M7 peers per laptop | laptop 1 (Mac) and laptop 2 | 36 on each | ~17 min on each, unattended |
 | M1 and M6a | all three, over the LAN | 12 | ~35 min |
 
@@ -34,14 +33,8 @@ other time.
 
 ## Step 1: one laptop at a time
 
-On laptop 1 (Mac):
-
-```bash
-python tools/sweep.py --scenario M4 --transport grpc shm
-python tools/sweep.py --scenario M7 --transport grpc shm
-```
-
-On laptop 2, which must be the same computer that ran the baseline's M4 (the first command is one line):
+On laptop 1 (Mac) **and** laptop 2, which must be the same computers that ran the baseline's M4 (the first command is
+one line):
 
 ```bash
 python tools/sweep.py --scenario M4 --transport grpc shm --cell v64-b1-r100 --cell v1024-b1-r100 --cell v8192-b1-r100 --cell v65536-b1-r100 --cell v65536-b16-r10 --cell v65536-b1-r1000
@@ -105,7 +98,7 @@ laptops apart, and lists any unusable run as `PROBLEM`.
 
 ## Afterwards
 
-1. **Save the raw logs first.** Each run folder has a `logs.zip`; together they are about 150 MB, and git ignores them.
+1. **Save the raw logs first.** Each run folder has a `logs.zip`; together they are about 85 MB, and git ignores them.
    On every laptop that ran something (for the LAN part, laptop 1), copy the complete `grpc` and `shm` folders of
    each scenario from `docs/results/measure/` to the **team's Google Drive folder**, one subfolder per laptop:
    ```

@@ -282,7 +282,7 @@ Existing scenarios keep their exact parameters.
 | M1 steady state | LAN | `grpc`, `shm` | H4; a mix of local and remote peers |
 | M6a crash | LAN | `grpc`, `shm` | Detection time and writes lost in a crash |
 
-**Reduced on laptop 2 (2026-12-13, §11).** To save time, laptop 2 skips M3L and runs six of M4's 15 cells:
+**Reduced on both laptops (2026-12-13, §11).** To save time, M3L is skipped and each laptop runs six of M4's 15 cells:
 
 | Cells | Answers |
 |---|---|
@@ -290,7 +290,7 @@ Existing scenarios keep their exact parameters.
 | `v65536-b16-r10` | H2 |
 | `v65536-b1-r1000` | H5 |
 
-It still runs all of M7 (H3), with both transports and three repeats everywhere. The Mac runs all of M4 and M7.
+Both laptops still run all of M7 (H3), with both transports and three repeats everywhere.
 
 M2, M3, M5 and M6b are skipped: they exercise sync, discovery or the network, not local pushes.
 
@@ -407,7 +407,7 @@ its numbers and verdict, the limit on what we can claim (§3), and every flag ra
 | S1 Ring | done; its tests pass on Windows and the Mac | 2026-12-13 |
 | S2 Node integration | done; its tests pass on Windows and the Mac | 2026-12-13 |
 | S3 Measurement tools | done: 225 tests pass on Windows and the Mac, M4 and M7 dry runs good; tagged `shm-v1` (`97144e8`) | 2026-12-13 |
-| S4 Collect and report | blocked on the baseline dataset | |
+| S4 Collect and report | collected 2026-12-13; report in `docs/results/measure/SHM-REPORT.md` | |
 
 Deviations (append only):
 
@@ -416,6 +416,9 @@ Deviations (append only):
 | S3 | `analyze.py` also reports `sender_time` (time the sender spends per batch and per write), not listed in §7.3 | H3 is about the sender's cost, and no listed metric can show it: `push_send.ms` is not comparable between transports (§6.6) | Reviewer, 2026-12-13 |
 | S3 | The LAN part may follow the baseline's LAN runs in the same sitting, before the rest of the baseline dataset is complete (§8, S4) | Sets up the network once. Nothing is compared until the baseline is complete | Reviewer, 2026-12-13 |
 | S4 | Laptop 2 runs six of M4's 15 cells and no M3L (§7.2): 72 runs, about 33 minutes, instead of 144 and about 80. The cells were chosen before data collection began, when only dry runs existed | Not enough time on laptop 2. Every hypothesis is still tested on Windows. Lost: whether faster delivery changes concurrent overwrites (M3L), and how the other write rates behave on Windows | Reviewer, 2026-12-13 |
+| S4 | The Mac runs the same reduced set as laptop 2: six M4 cells and all of M7, 72 runs. Decided after the LAN runs and before any M4 or M7 run | Time. Lost: how the other write rates behave on the Mac, and the control check for those nine cells | Reviewer, 2026-12-13 |
+| S4 | M1 repeat 2 was run again with both transports; the first pair is in `M1/superseded/` | The Mac's USB hub disconnected during the shm run and cut its Ethernet for about 6 s (macOS system log) | Reviewer, 2026-12-13 |
+| S4 | The test suite was not run again on the Mac before collecting | It had passed there on the same commit in S3 | Reviewer, 2026-12-13 |
 
 Changes ported from `main`:
 
