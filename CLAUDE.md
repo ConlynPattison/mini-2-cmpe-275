@@ -59,7 +59,7 @@ reduced set: six M4 cells, all of M7, no M3L (plan §7.2, §11). Report: `docs/r
 Evidence: `.claude/execution/shm-notes.md`.
 
 ### Spreadsheet demo
-Built 2026-12-13; waiting for review. `sheet.py`, `tests/test_sheet.py`, `docs/demo-runbook.md`; 241 tests pass on the
+Built 2026-12-13; waiting for review. `sheet.py`, `tests/test_sheet.py`, `docs/demo-runbook.md`; 242 tests pass on the
 Mac (about 3 min).
 Not yet run on Windows, across laptops, or with a cable pulled (design §9, step 3).
 

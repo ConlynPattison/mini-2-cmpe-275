@@ -6,6 +6,7 @@ the screen as text.
 import re
 import socket
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -106,6 +107,27 @@ def test_decode_keys():
     assert decode_keys("é€\x11") == ["é", "€", "quit"]
     # Function keys, paste markers, color codes and control characters must not type anything.
     assert decode_keys("\x1b[200~x\x1b[31m\x07\x1b[201~\x1bOP\x1b[15~") == ["x"]
+
+
+def test_windows_arrow_keys(monkeypatch):
+    """Windows sends an arrow as two characters, and kbhit() does not report the second one."""
+    typed = ["a", "\xe0H", "\xe0P", "\xe0K", "\xe0M", "\xe0S", "\x00H", "\x00;", "\r", "\x11", "\xe0H"]
+    held_back = []
+
+    def getwch() -> str:
+        if held_back:
+            return held_back.pop()
+        first, *rest = typed.pop(0)
+        held_back.extend(rest)
+        return first
+
+    keyboard = SimpleNamespace(kbhit=lambda: bool(typed), getwch=getwch)
+    monkeypatch.setattr(sheet, "msvcrt", keyboard, raising=False)
+    monkeypatch.setattr(sheet, "os", SimpleNamespace(name="nt"))
+    keys = []
+    for _ in range(20):  # more reads than there are keys
+        keys += decode_keys(sheet.read_input(0.0))
+    assert keys == ["a", "up", "down", "left", "right", "delete", "up", "enter", "quit", "up"]
 
 
 def test_editing_a_cell():

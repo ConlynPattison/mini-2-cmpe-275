@@ -445,7 +445,9 @@ def read_input(timeout: float) -> str | None:
         text = ""
         while msvcrt.kbhit():
             ch = msvcrt.getwch()
-            if ch in "\x00\xe0" and msvcrt.kbhit():  # alone, \xe0 is the letter à
+            if ch in "\x00\xe0":
+                # The first half of an arrow or Delete. Do not ask kbhit() for the second half: getwch() holds
+                # it back where kbhit() does not look. A typed letter à looks the same and takes the next key.
                 ch = WINDOWS_KEYS.get(msvcrt.getwch(), "")
             text += ch
         return text
