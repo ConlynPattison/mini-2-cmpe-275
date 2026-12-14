@@ -1,0 +1,87 @@
+{
+  "scenario": "M7",
+  "cell": "p2-v65536",
+  "arm": "shm",
+  "repeat": 3,
+  "label": "M7-p2-v65536-r3",
+  "started_at": 1797209969.9312742,
+  "environment": {
+    "commit": "97144e8a0a1d166f5578deb41ba4c9cadb65c17b",
+    "dirty": false,
+    "host": "Cameron-Laptop",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.17",
+    "cpu_count": 24,
+    "clock_monotonic": {
+      "implementation": "QueryPerformanceCounter()",
+      "resolution": 1e-07,
+      "adjustable": false,
+      "monotonic": true
+    },
+    "clock_time": {
+      "implementation": "GetSystemTimePreciseAsFileTime()",
+      "resolution": 1e-07,
+      "adjustable": true,
+      "monotonic": false
+    },
+    "grpcio": "1.86.0",
+    "protobuf": "7.37.0"
+  },
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "fde4e1f8d6a3434394c8363ea2631746",
+      "address": "127.0.0.1:62027",
+      "seed": 300,
+      "args": [
+        "--workload",
+        "random",
+        "--rate",
+        "50",
+        "--value-size",
+        "65536",
+        "--keys",
+        "100",
+        "--read-rate",
+        "50",
+        "--duration",
+        "20",
+        "--linger",
+        "5",
+        "--transport",
+        "shm"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 1,
+      "replica_id": "45e5c8ad3215496ba5b73c1a771385ae",
+      "address": "127.0.0.1:62028",
+      "seed": 301,
+      "args": [
+        "--workload",
+        "random",
+        "--rate",
+        "50",
+        "--value-size",
+        "65536",
+        "--keys",
+        "100",
+        "--read-rate",
+        "50",
+        "--duration",
+        "20",
+        "--linger",
+        "5",
+        "--transport",
+        "shm"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "fde4e1f8  127.0.0.1:62027        entries=100 tombstones=0 hash=6f98da1a7da7 alive=1 gone=0 left=0\n45e5c8ad  127.0.0.1:62028        entries=100 tombstones=0 hash=6f98da1a7da7 alive=1 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797209997.3217945,
+  "analysis_ok": true
+}

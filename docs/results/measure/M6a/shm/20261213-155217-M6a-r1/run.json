@@ -1,0 +1,118 @@
+{
+  "scenario": "M6a",
+  "cell": null,
+  "arm": "shm",
+  "repeat": 1,
+  "label": "M6a-r1",
+  "parameters": {
+    "all six peers (REPL on)": [
+      "--workload",
+      "random",
+      "--rate",
+      "10",
+      "--value-size",
+      "100",
+      "--keys",
+      "1000",
+      "--duration",
+      "90",
+      "--linger",
+      "30"
+    ]
+  },
+  "recorded_at": 1797206080.3627038,
+  "environment": {
+    "commit": "97144e8a0a1d166f5578deb41ba4c9cadb65c17b",
+    "dirty": false,
+    "host": "Conlyns-MacBook-Pro.local",
+    "os": "macOS-14.8.9-x86_64-i386-64bit-Mach-O",
+    "python": "3.13.7",
+    "cpu_count": 12,
+    "clock_monotonic": {
+      "implementation": "mach_absolute_time()",
+      "resolution": 1e-09,
+      "adjustable": false,
+      "monotonic": true
+    },
+    "clock_time": {
+      "implementation": "clock_gettime(CLOCK_REALTIME)",
+      "resolution": 1.0000000000000002e-06,
+      "adjustable": true,
+      "monotonic": false
+    },
+    "grpcio": "1.86.0",
+    "protobuf": "7.37.0"
+  },
+  "laptop_environments": {
+    "env-laptop1": {
+      "commit": "97144e8a0a1d166f5578deb41ba4c9cadb65c17b",
+      "dirty": false,
+      "host": "Conlyns-MacBook-Pro.local",
+      "os": "macOS-14.8.9-x86_64-i386-64bit-Mach-O",
+      "python": "3.13.7",
+      "cpu_count": 12,
+      "clock_monotonic": {
+        "implementation": "mach_absolute_time()",
+        "resolution": 1e-09,
+        "adjustable": false,
+        "monotonic": true
+      },
+      "clock_time": {
+        "implementation": "clock_gettime(CLOCK_REALTIME)",
+        "resolution": 1.0000000000000002e-06,
+        "adjustable": true,
+        "monotonic": false
+      },
+      "grpcio": "1.86.0",
+      "protobuf": "7.37.0"
+    },
+    "env-laptop2": {
+      "commit": "97144e8a0a1d166f5578deb41ba4c9cadb65c17b",
+      "dirty": false,
+      "host": "Cameron-Laptop",
+      "os": "Windows-11-10.0.26300-SP0",
+      "python": "3.13.17",
+      "cpu_count": 24,
+      "clock_monotonic": {
+        "implementation": "QueryPerformanceCounter()",
+        "resolution": 1e-07,
+        "adjustable": false,
+        "monotonic": true
+      },
+      "clock_time": {
+        "implementation": "GetSystemTimePreciseAsFileTime()",
+        "resolution": 1e-07,
+        "adjustable": true,
+        "monotonic": false
+      },
+      "grpcio": "1.86.0",
+      "protobuf": "7.37.0"
+    },
+    "env-laptop3": {
+      "commit": "97144e8a0a1d166f5578deb41ba4c9cadb65c17b",
+      "dirty": false,
+      "host": "LAPTOP-A330TEPT",
+      "os": "Windows-11-10.0.26100-SP0",
+      "python": "3.13.17",
+      "cpu_count": 8,
+      "clock_monotonic": {
+        "implementation": "QueryPerformanceCounter()",
+        "resolution": 1e-07,
+        "adjustable": false,
+        "monotonic": true
+      },
+      "clock_time": {
+        "implementation": "GetSystemTimePreciseAsFileTime()",
+        "resolution": 1e-07,
+        "adjustable": true,
+        "monotonic": false
+      },
+      "grpcio": "1.86.0",
+      "protobuf": "7.37.0"
+    }
+  },
+  "analysis_ok": true,
+  "errors": [],
+  "converged": true,
+  "status_output": "6ff54d90  192.168.1.11:50051     entries=991 tombstones=0 hash=61356f1381fc alive=4 gone=1 left=0\n1c13abfd  192.168.1.12:50051     entries=991 tombstones=0 hash=61356f1381fc alive=4 gone=1 left=0\ne4ef935b  192.168.1.13:50051     entries=991 tombstones=0 hash=61356f1381fc alive=4 gone=1 left=0\nd171ce07  192.168.1.11:50052     entries=991 tombstones=0 hash=61356f1381fc alive=4 gone=1 left=0\n--------  192.168.1.12:50052     UNREACHABLE\nf2268f62  192.168.1.13:50052     entries=991 tombstones=0 hash=61356f1381fc alive=4 gone=1 left=0\nCONVERGED\n"
+}

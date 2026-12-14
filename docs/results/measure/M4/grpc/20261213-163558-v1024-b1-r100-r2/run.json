@@ -1,0 +1,79 @@
+{
+  "scenario": "M4",
+  "cell": "v1024-b1-r100",
+  "arm": "grpc",
+  "repeat": 2,
+  "label": "M4-v1024-b1-r100-r2",
+  "started_at": 1797208558.222324,
+  "environment": {
+    "commit": "97144e8a0a1d166f5578deb41ba4c9cadb65c17b",
+    "dirty": false,
+    "host": "Conlyns-MacBook-Pro.local",
+    "os": "macOS-14.8.9-x86_64-i386-64bit-Mach-O",
+    "python": "3.13.7",
+    "cpu_count": 12,
+    "clock_monotonic": {
+      "implementation": "mach_absolute_time()",
+      "resolution": 1e-09,
+      "adjustable": false,
+      "monotonic": true
+    },
+    "clock_time": {
+      "implementation": "clock_gettime(CLOCK_REALTIME)",
+      "resolution": 1.0000000000000002e-06,
+      "adjustable": true,
+      "monotonic": false
+    },
+    "grpcio": "1.86.0",
+    "protobuf": "7.37.0"
+  },
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "5653dfb868884ae983c31db5c125498d",
+      "address": "127.0.0.1:56425",
+      "seed": 200,
+      "args": [
+        "--read-rate",
+        "200",
+        "--keys",
+        "100",
+        "--duration",
+        "3600",
+        "--transport",
+        "grpc"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 1,
+      "replica_id": "1f784a6db43747e9bf9b6f56b1b48f28",
+      "address": "127.0.0.1:56427",
+      "seed": 201,
+      "args": [
+        "--workload",
+        "random",
+        "--value-size",
+        "1024",
+        "--burst",
+        "1",
+        "--rate",
+        "100",
+        "--keys",
+        "100",
+        "--duration",
+        "20",
+        "--linger",
+        "5",
+        "--transport",
+        "grpc"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "5653dfb8  127.0.0.1:56425        entries=100 tombstones=0 hash=b9c7a8e91e46 alive=1 gone=0 left=0\n1f784a6d  127.0.0.1:56427        entries=100 tombstones=0 hash=b9c7a8e91e46 alive=1 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797208584.1404202,
+  "analysis_ok": true
+}

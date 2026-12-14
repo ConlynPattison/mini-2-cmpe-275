@@ -1,0 +1,22 @@
+{
+  "commit": "97144e8a0a1d166f5578deb41ba4c9cadb65c17b",
+  "dirty": false,
+  "host": "Conlyns-MacBook-Pro.local",
+  "os": "macOS-14.8.9-x86_64-i386-64bit-Mach-O",
+  "python": "3.13.7",
+  "cpu_count": 12,
+  "clock_monotonic": {
+    "implementation": "mach_absolute_time()",
+    "resolution": 1e-09,
+    "adjustable": false,
+    "monotonic": true
+  },
+  "clock_time": {
+    "implementation": "clock_gettime(CLOCK_REALTIME)",
+    "resolution": 1.0000000000000002e-06,
+    "adjustable": true,
+    "monotonic": false
+  },
+  "grpcio": "1.86.0",
+  "protobuf": "7.37.0"
+}

@@ -1,0 +1,87 @@
+{
+  "scenario": "M7",
+  "cell": "p2-v65536",
+  "arm": "grpc",
+  "repeat": 3,
+  "label": "M7-p2-v65536-r3",
+  "started_at": 1797209921.810039,
+  "environment": {
+    "commit": "97144e8a0a1d166f5578deb41ba4c9cadb65c17b",
+    "dirty": false,
+    "host": "Conlyns-MacBook-Pro.local",
+    "os": "macOS-14.8.9-x86_64-i386-64bit-Mach-O",
+    "python": "3.13.7",
+    "cpu_count": 12,
+    "clock_monotonic": {
+      "implementation": "mach_absolute_time()",
+      "resolution": 1e-09,
+      "adjustable": false,
+      "monotonic": true
+    },
+    "clock_time": {
+      "implementation": "clock_gettime(CLOCK_REALTIME)",
+      "resolution": 1.0000000000000002e-06,
+      "adjustable": true,
+      "monotonic": false
+    },
+    "grpcio": "1.86.0",
+    "protobuf": "7.37.0"
+  },
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "669c5b56156c4e28873d65c44f301768",
+      "address": "127.0.0.1:58634",
+      "seed": 300,
+      "args": [
+        "--workload",
+        "random",
+        "--rate",
+        "50",
+        "--value-size",
+        "65536",
+        "--keys",
+        "100",
+        "--read-rate",
+        "50",
+        "--duration",
+        "20",
+        "--linger",
+        "5",
+        "--transport",
+        "grpc"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 1,
+      "replica_id": "cbbc1842a46141ae99711e5e875debb8",
+      "address": "127.0.0.1:58637",
+      "seed": 301,
+      "args": [
+        "--workload",
+        "random",
+        "--rate",
+        "50",
+        "--value-size",
+        "65536",
+        "--keys",
+        "100",
+        "--read-rate",
+        "50",
+        "--duration",
+        "20",
+        "--linger",
+        "5",
+        "--transport",
+        "grpc"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "669c5b56  127.0.0.1:58634        entries=100 tombstones=0 hash=d18cb5d28724 alive=1 gone=0 left=0\ncbbc1842  127.0.0.1:58637        entries=100 tombstones=0 hash=d18cb5d28724 alive=1 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797209948.376273,
+  "analysis_ok": true
+}

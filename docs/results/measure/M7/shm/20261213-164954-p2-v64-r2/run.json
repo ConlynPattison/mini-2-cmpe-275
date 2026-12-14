@@ -1,0 +1,87 @@
+{
+  "scenario": "M7",
+  "cell": "p2-v64",
+  "arm": "shm",
+  "repeat": 2,
+  "label": "M7-p2-v64-r2",
+  "started_at": 1797209394.007838,
+  "environment": {
+    "commit": "97144e8a0a1d166f5578deb41ba4c9cadb65c17b",
+    "dirty": false,
+    "host": "Conlyns-MacBook-Pro.local",
+    "os": "macOS-14.8.9-x86_64-i386-64bit-Mach-O",
+    "python": "3.13.7",
+    "cpu_count": 12,
+    "clock_monotonic": {
+      "implementation": "mach_absolute_time()",
+      "resolution": 1e-09,
+      "adjustable": false,
+      "monotonic": true
+    },
+    "clock_time": {
+      "implementation": "clock_gettime(CLOCK_REALTIME)",
+      "resolution": 1.0000000000000002e-06,
+      "adjustable": true,
+      "monotonic": false
+    },
+    "grpcio": "1.86.0",
+    "protobuf": "7.37.0"
+  },
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "868b205ec52b4af89c45a2d3732e8ceb",
+      "address": "127.0.0.1:57589",
+      "seed": 200,
+      "args": [
+        "--workload",
+        "random",
+        "--rate",
+        "50",
+        "--value-size",
+        "64",
+        "--keys",
+        "100",
+        "--read-rate",
+        "50",
+        "--duration",
+        "20",
+        "--linger",
+        "5",
+        "--transport",
+        "shm"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 1,
+      "replica_id": "7dd6c71c0295439e94a80a0ced28f297",
+      "address": "127.0.0.1:57591",
+      "seed": 201,
+      "args": [
+        "--workload",
+        "random",
+        "--rate",
+        "50",
+        "--value-size",
+        "64",
+        "--keys",
+        "100",
+        "--read-rate",
+        "50",
+        "--duration",
+        "20",
+        "--linger",
+        "5",
+        "--transport",
+        "shm"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "868b205e  127.0.0.1:57589        entries=100 tombstones=0 hash=0834f72535e4 alive=1 gone=0 left=0\n7dd6c71c  127.0.0.1:57591        entries=100 tombstones=0 hash=0834f72535e4 alive=1 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797209420.007835,
+  "analysis_ok": true
+}

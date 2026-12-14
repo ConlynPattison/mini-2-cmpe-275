@@ -1,0 +1,137 @@
+{
+  "scenario": "M7",
+  "cell": "p4-v64",
+  "arm": "shm",
+  "repeat": 3,
+  "label": "M7-p4-v64-r3",
+  "started_at": 1797209617.40839,
+  "environment": {
+    "commit": "97144e8a0a1d166f5578deb41ba4c9cadb65c17b",
+    "dirty": false,
+    "host": "Cameron-Laptop",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.17",
+    "cpu_count": 24,
+    "clock_monotonic": {
+      "implementation": "QueryPerformanceCounter()",
+      "resolution": 1e-07,
+      "adjustable": false,
+      "monotonic": true
+    },
+    "clock_time": {
+      "implementation": "GetSystemTimePreciseAsFileTime()",
+      "resolution": 1e-07,
+      "adjustable": true,
+      "monotonic": false
+    },
+    "grpcio": "1.86.0",
+    "protobuf": "7.37.0"
+  },
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "a0ac724634004bfd9faeebd91d5ca1a2",
+      "address": "127.0.0.1:60812",
+      "seed": 300,
+      "args": [
+        "--workload",
+        "random",
+        "--rate",
+        "50",
+        "--value-size",
+        "64",
+        "--keys",
+        "100",
+        "--read-rate",
+        "50",
+        "--duration",
+        "20",
+        "--linger",
+        "5",
+        "--transport",
+        "shm"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 1,
+      "replica_id": "66a62d48087e486eb1ee033e0c638b41",
+      "address": "127.0.0.1:60813",
+      "seed": 301,
+      "args": [
+        "--workload",
+        "random",
+        "--rate",
+        "50",
+        "--value-size",
+        "64",
+        "--keys",
+        "100",
+        "--read-rate",
+        "50",
+        "--duration",
+        "20",
+        "--linger",
+        "5",
+        "--transport",
+        "shm"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 2,
+      "replica_id": "37da0598adb9473e95672b2e3d23675f",
+      "address": "127.0.0.1:60815",
+      "seed": 302,
+      "args": [
+        "--workload",
+        "random",
+        "--rate",
+        "50",
+        "--value-size",
+        "64",
+        "--keys",
+        "100",
+        "--read-rate",
+        "50",
+        "--duration",
+        "20",
+        "--linger",
+        "5",
+        "--transport",
+        "shm"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 3,
+      "replica_id": "58e0b66a68b64e7c8943dcdb45bd85ec",
+      "address": "127.0.0.1:60818",
+      "seed": 303,
+      "args": [
+        "--workload",
+        "random",
+        "--rate",
+        "50",
+        "--value-size",
+        "64",
+        "--keys",
+        "100",
+        "--read-rate",
+        "50",
+        "--duration",
+        "20",
+        "--linger",
+        "5",
+        "--transport",
+        "shm"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "a0ac7246  127.0.0.1:60812        entries=100 tombstones=0 hash=e5a9e7ca46b2 alive=3 gone=0 left=0\n66a62d48  127.0.0.1:60813        entries=100 tombstones=0 hash=e5a9e7ca46b2 alive=3 gone=0 left=0\n37da0598  127.0.0.1:60815        entries=100 tombstones=0 hash=e5a9e7ca46b2 alive=3 gone=0 left=0\n58e0b66a  127.0.0.1:60818        entries=100 tombstones=0 hash=e5a9e7ca46b2 alive=3 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797209645.6909232,
+  "analysis_ok": true
+}

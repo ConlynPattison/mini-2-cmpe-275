@@ -1,0 +1,37 @@
+{
+  "host": "Conlyns-MacBook-Pro.local",
+  "local_ips": [
+    "192.168.1.11"
+  ],
+  "measured_at": 1797205573.840681,
+  "samples_requested": 20,
+  "peers": {
+    "192.168.1.11:50059": {
+      "reachable": true,
+      "replica_id": "c2aa87037cfa46058618b8f08b8b0ce1",
+      "samples": 20,
+      "rtt_min_ms": 0.599,
+      "rtt_median_ms": 0.642,
+      "offset_ms": 0.069,
+      "offset_error_ms": 0.299
+    },
+    "192.168.1.12:50059": {
+      "reachable": true,
+      "replica_id": "c960d3f23093418ca1a9f01aa3395597",
+      "samples": 20,
+      "rtt_min_ms": 1.052,
+      "rtt_median_ms": 1.349,
+      "offset_ms": -4398.407,
+      "offset_error_ms": 0.526
+    },
+    "192.168.1.13:50059": {
+      "reachable": true,
+      "replica_id": "ee6ba137271741f8a64e933f5a850a3d",
+      "samples": 20,
+      "rtt_min_ms": 1.345,
+      "rtt_median_ms": 1.911,
+      "offset_ms": -337.118,
+      "offset_error_ms": 0.672
+    }
+  }
+}
