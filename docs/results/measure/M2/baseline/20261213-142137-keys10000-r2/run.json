@@ -1,0 +1,74 @@
+{
+  "scenario": "M2",
+  "cell": "keys10000",
+  "arm": "baseline",
+  "repeat": 2,
+  "label": "M2-keys10000-r2",
+  "started_at": 1797200497.178893,
+  "environment": {
+    "commit": "f08fe59ae1e599c07f0f56e1d7026ca39b40c593",
+    "dirty": false,
+    "host": "Cameron-Laptop",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.17",
+    "cpu_count": 24,
+    "clock_monotonic": {
+      "implementation": "QueryPerformanceCounter()",
+      "resolution": 1e-07,
+      "adjustable": false,
+      "monotonic": true
+    },
+    "clock_time": {
+      "implementation": "GetSystemTimePreciseAsFileTime()",
+      "resolution": 1e-07,
+      "adjustable": true,
+      "monotonic": false
+    },
+    "grpcio": "1.86.0",
+    "protobuf": "7.37.0"
+  },
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "e8fec743a95d456f9b1ecd626dc52cb9",
+      "address": "127.0.0.1:61927",
+      "seed": 200,
+      "args": [
+        "--workload",
+        "fill",
+        "--keys",
+        "10000",
+        "--value-size",
+        "100",
+        "--rate",
+        "50",
+        "--burst",
+        "100",
+        "--linger",
+        "60"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 1,
+      "replica_id": "04abbc8e953f4765a0f3dca0c6046e85",
+      "address": "127.0.0.1:61928",
+      "seed": 201,
+      "args": [],
+      "exit_code": 0
+    },
+    {
+      "index": 2,
+      "replica_id": "fd823963fb4a4ae8a30f69ba0e8b8fa5",
+      "address": "127.0.0.1:61932",
+      "seed": 202,
+      "args": [],
+      "exit_code": 0
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "e8fec743  127.0.0.1:61927        entries=10000 tombstones=0 hash=2111961871ae alive=2 gone=0 left=0\n04abbc8e  127.0.0.1:61928        entries=10000 tombstones=0 hash=2111961871ae alive=2 gone=0 left=0\nfd823963  127.0.0.1:61932        entries=10000 tombstones=0 hash=2111961871ae alive=2 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797200561.990053,
+  "analysis_ok": true
+}

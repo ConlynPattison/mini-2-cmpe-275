@@ -1,0 +1,100 @@
+{
+  "scenario": "M3L",
+  "cell": "rate10",
+  "arm": "baseline",
+  "repeat": 1,
+  "label": "M3L-rate10-r1",
+  "started_at": 1797201271.630449,
+  "environment": {
+    "commit": "f08fe59ae1e599c07f0f56e1d7026ca39b40c593",
+    "dirty": false,
+    "host": "Cameron-Laptop",
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.17",
+    "cpu_count": 24,
+    "clock_monotonic": {
+      "implementation": "QueryPerformanceCounter()",
+      "resolution": 1e-07,
+      "adjustable": false,
+      "monotonic": true
+    },
+    "clock_time": {
+      "implementation": "GetSystemTimePreciseAsFileTime()",
+      "resolution": 1e-07,
+      "adjustable": true,
+      "monotonic": false
+    },
+    "grpcio": "1.86.0",
+    "protobuf": "7.37.0"
+  },
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "3acf629a7bb34579a27e734875620c24",
+      "address": "127.0.0.1:64068",
+      "seed": 100,
+      "args": [
+        "--workload",
+        "random",
+        "--keys",
+        "10",
+        "--rate",
+        "10",
+        "--value-size",
+        "100",
+        "--duration",
+        "60",
+        "--linger",
+        "15"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 1,
+      "replica_id": "2c0d51b9491c44e8abebf2c7d17494f1",
+      "address": "127.0.0.1:64069",
+      "seed": 101,
+      "args": [
+        "--workload",
+        "random",
+        "--keys",
+        "10",
+        "--rate",
+        "10",
+        "--value-size",
+        "100",
+        "--duration",
+        "60",
+        "--linger",
+        "15"
+      ],
+      "exit_code": 0
+    },
+    {
+      "index": 2,
+      "replica_id": "339b4458cce042319a4782bd8f074129",
+      "address": "127.0.0.1:64071",
+      "seed": 102,
+      "args": [
+        "--workload",
+        "random",
+        "--keys",
+        "10",
+        "--rate",
+        "10",
+        "--value-size",
+        "100",
+        "--duration",
+        "60",
+        "--linger",
+        "15"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "3acf629a  127.0.0.1:64068        entries=10 tombstones=0 hash=35b631871570 alive=2 gone=0 left=0\n2c0d51b9  127.0.0.1:64069        entries=10 tombstones=0 hash=35b631871570 alive=2 gone=0 left=0\n339b4458  127.0.0.1:64071        entries=10 tombstones=0 hash=35b631871570 alive=2 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797201348.6996255,
+  "analysis_ok": true
+}

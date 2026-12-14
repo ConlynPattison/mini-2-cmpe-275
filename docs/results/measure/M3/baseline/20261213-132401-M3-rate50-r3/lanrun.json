@@ -1,0 +1,45 @@
+{
+  "run": {
+    "kind": "M3",
+    "cell": "rate50",
+    "repeat": 3,
+    "stamp": "20261213-132401"
+  },
+  "started_at": 1797197041.925398,
+  "peers": [
+    {
+      "index": 0,
+      "replica_id": "79915006c1e0470b8c9bc365cb7902cf",
+      "command": "python peer.py --port 50051 --advertise 192.168.1.11:50051 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir /Users/conlynpattison/Documents/GitHub/CMPE275/mini-2/logs/lanrun/20261213-132401-M3-rate50-r3 --run-label M3-rate50-r3 --workload random --keys 10 --rate 50 --value-size 100 --duration 60 --linger 15 --seed 300"
+    },
+    {
+      "index": 1,
+      "replica_id": "0c0f4c0fbf95403e92b538076e270167",
+      "command": "python peer.py --port 50051 --advertise 192.168.1.12:50051 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir C:\\Users\\cghae\\SJSU\\CMPE275\\Mini2\\Baseline\\mini-2-cmpe-275\\logs\\lanrun\\20261213-132401-M3-rate50-r3 --run-label M3-rate50-r3 --workload random --keys 10 --rate 50 --value-size 100 --duration 60 --linger 15 --seed 301"
+    },
+    {
+      "index": 2,
+      "replica_id": "d39189f41879485eaa0ca9febeee075b",
+      "command": "python peer.py --port 50051 --advertise 192.168.1.13:50051 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir C:\\Users\\richi\\Desktop\\githubrepos\\cmpe275\\mini-2-cmpe-275\\logs\\lanrun\\20261213-132401-M3-rate50-r3 --run-label M3-rate50-r3 --workload random --keys 10 --rate 50 --value-size 100 --duration 60 --linger 15 --seed 302"
+    },
+    {
+      "index": 3,
+      "replica_id": "b935691e3aab4106b0aa012b583f6747",
+      "command": "python peer.py --port 50052 --advertise 192.168.1.11:50052 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir /Users/conlynpattison/Documents/GitHub/CMPE275/mini-2/logs/lanrun/20261213-132401-M3-rate50-r3 --run-label M3-rate50-r3 --workload random --keys 10 --rate 50 --value-size 100 --duration 60 --linger 15 --seed 303"
+    },
+    {
+      "index": 4,
+      "replica_id": "be4ad34b9447450b9777022fb125a7f2",
+      "command": "python peer.py --port 50052 --advertise 192.168.1.12:50052 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir C:\\Users\\cghae\\SJSU\\CMPE275\\Mini2\\Baseline\\mini-2-cmpe-275\\logs\\lanrun\\20261213-132401-M3-rate50-r3 --run-label M3-rate50-r3 --workload random --keys 10 --rate 50 --value-size 100 --duration 60 --linger 15 --seed 304"
+    },
+    {
+      "index": 5,
+      "replica_id": "a565dd3bda3e43478990566923ad4853",
+      "command": "python peer.py --port 50052 --advertise 192.168.1.13:50052 --seeds 192.168.1.11:50051,192.168.1.12:50051,192.168.1.13:50051,192.168.1.11:50052,192.168.1.12:50052,192.168.1.13:50052 --log-dir C:\\Users\\richi\\Desktop\\githubrepos\\cmpe275\\mini-2-cmpe-275\\logs\\lanrun\\20261213-132401-M3-rate50-r3 --run-label M3-rate50-r3 --workload random --keys 10 --rate 50 --value-size 100 --duration 60 --linger 15 --seed 305"
+    }
+  ],
+  "errors": [],
+  "converged": true,
+  "status_output": "79915006  192.168.1.11:50051     entries=10 tombstones=0 hash=a7c708cc5e25 alive=5 gone=0 left=0\n0c0f4c0f  192.168.1.12:50051     entries=10 tombstones=0 hash=a7c708cc5e25 alive=5 gone=0 left=0\nd39189f4  192.168.1.13:50051     entries=10 tombstones=0 hash=a7c708cc5e25 alive=5 gone=0 left=0\nb935691e  192.168.1.11:50052     entries=10 tombstones=0 hash=a7c708cc5e25 alive=5 gone=0 left=0\nbe4ad34b  192.168.1.12:50052     entries=10 tombstones=0 hash=a7c708cc5e25 alive=5 gone=0 left=0\na565dd3b  192.168.1.13:50052     entries=10 tombstones=0 hash=a7c708cc5e25 alive=5 gone=0 left=0\nCONVERGED\n",
+  "finished_at": 1797197142.527751
+}
