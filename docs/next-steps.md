@@ -2,11 +2,10 @@
 
 The baseline library and its measurement tooling are complete. `baseline-v1` was
 validated on the Mac; the fixes from that check are
-in `baseline-v2`. Adding the LAN helper makes **`baseline-v3`**, which every later step uses. What
-remains is running things on the real laptops: confirm the code works on macOS, validate the
-system on the LAN, collect the baseline dataset, and summarize it. This page says what each step
-means, who does it, what it needs, and when it counts as done. Do the steps in order; each one
-depends on the one before.
+in `baseline-v2`. Adding the LAN helper makes **`baseline-v3`**, which every later step uses. The
+steps below then validated the system on the LAN, collected the baseline dataset and summarized it.
+Data collection ended on 2026-12-13; the table shows what was done and what was left out. The steps
+are kept as a record of the procedure.
 
 ## Where things stand
 
@@ -15,12 +14,14 @@ depends on the one before.
 | Library, peer app, tools (Phases 0–5) | Done, reviewed, tests pass on Windows |
 | Measurement tooling (Phase 6 build) | Done, reviewed, tagged `baseline-v1` |
 | Fixes from the Mac check (D13-D15) | Done on the Mac, tagged `baseline-v2` |
-| LAN helper `tools/lanrun.py` (D16) | Built and tested on the Mac; **to do:** run the suite on Windows, then tag `baseline-v3` |
+| LAN helper `tools/lanrun.py` (D16) | Done, tagged `baseline-v3` |
 | Test suite on macOS | Done 2026-12-12: 139 passed, 11 of 11 runs |
 | Mac port-reuse check | Done 2026-12-12: two peers could share a port; fixed (D13) |
-| LAN validation sessions T1–T8 | **Not run yet** |
-| Baseline dataset (scenarios M1–M6) | **Not collected yet** |
-| `docs/results/measure/SUMMARY.md` | **Not written yet** |
+| LAN validation sessions T1–T8 | T1–T7 pass (2026-12-13); **T8 not run** |
+| Baseline dataset (scenarios M1–M6) | Collected 2026-12-13, except **M6b and the logging-cost check, not run** |
+| `docs/results/measure/SUMMARY.md` | Written 2026-12-13 |
+| Shared-memory variation | Results and report on `variation/shared-memory` |
+| Digest-first sync (Variation 1) | Results and summary on `var-1-digest-sync` |
 
 Key documents:
 - `.claude/plan/IMPLEMENTATION_PLAN.md`: spec for Phases 0–5 (§9 is the deviations log).

@@ -59,8 +59,11 @@ T3–T7 rehearsed on loopback, M4 dry run 15/15. Fixes D13–D15 approved and ap
 false alarms, `dirty` flag); 142 tests pass on the Mac. Tagged `baseline-v2`. Details in
 `.claude/execution/deviations.md` (D13–D15, F7–F11).
 LAN helper (D16) — built 2026-12-12: `tools/lanrun.py`, `tests/test_lanrun.py`, design in
-`.claude/plan/LAN_HELPER_DESIGN.md`; 160 tests pass on the Mac (about 2 min). Before the LAN sessions: run the
-suite on Windows, then tag `baseline-v3`.
+`.claude/plan/LAN_HELPER_DESIGN.md`; 160 tests pass on the Mac (about 2 min). Tagged `baseline-v3`.
+Baseline data — collected 2026-12-13 from `baseline-v3`: T1–T7 pass, 131 good runs (M1, M2, M3, M3L, M4, M5a,
+M5b, M6a); summary in `docs/results/measure/SUMMARY.md`. Not run, and data collection has ended: T8, M6b and the
+logging-cost check. The variations' results are on their own branches (`variation/shared-memory`,
+`var-1-digest-sync`), never on `main`.
 
 Deviations and interpretations, with evidence, are recorded in `.claude/execution/deviations.md`;
 add to it whenever the implementation departs from or interprets the plan (and log deviations in §9).
