@@ -1,0 +1,22 @@
+{
+  "commit": "f08fe59ae1e599c07f0f56e1d7026ca39b40c593",
+  "dirty": false,
+  "host": "LAPTOP-A330TEPT",
+  "os": "Windows-11-10.0.26100-SP0",
+  "python": "3.13.17",
+  "cpu_count": 8,
+  "clock_monotonic": {
+    "implementation": "QueryPerformanceCounter()",
+    "resolution": 1e-07,
+    "adjustable": false,
+    "monotonic": true
+  },
+  "clock_time": {
+    "implementation": "GetSystemTimePreciseAsFileTime()",
+    "resolution": 1e-07,
+    "adjustable": true,
+    "monotonic": false
+  },
+  "grpcio": "1.86.0",
+  "protobuf": "7.37.0"
+}

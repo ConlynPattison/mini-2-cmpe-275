@@ -1,0 +1,37 @@
+{
+  "host": "Cameron-Laptop",
+  "local_ips": [
+    "192.168.1.12"
+  ],
+  "measured_at": 1797197135.559512,
+  "samples_requested": 20,
+  "peers": {
+    "192.168.1.11:50059": {
+      "reachable": true,
+      "replica_id": "88c0ab3d73e54266bc35108790030ba6",
+      "samples": 20,
+      "rtt_min_ms": 1.336,
+      "rtt_median_ms": 1.625,
+      "offset_ms": 134117.216,
+      "offset_error_ms": 0.668
+    },
+    "192.168.1.12:50059": {
+      "reachable": true,
+      "replica_id": "3a621611a3d649849bf810f8065cad32",
+      "samples": 20,
+      "rtt_min_ms": 0.598,
+      "rtt_median_ms": 0.768,
+      "offset_ms": 0.066,
+      "offset_error_ms": 0.299
+    },
+    "192.168.1.13:50059": {
+      "reachable": true,
+      "replica_id": "1ec848544a1a4e65bece89fc084521a3",
+      "samples": 20,
+      "rtt_min_ms": 2.269,
+      "rtt_median_ms": 3.024,
+      "offset_ms": 3972.011,
+      "offset_error_ms": 1.134
+    }
+  }
+}

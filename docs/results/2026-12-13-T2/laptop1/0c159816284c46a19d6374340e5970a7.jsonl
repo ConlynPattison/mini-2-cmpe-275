@@ -1,0 +1,15 @@
+{"t_wall":1797195424.067183,"t_mono":21109.119747477,"replica":"0c159816284c46a19d6374340e5970a7","ev":"start","address":"192.168.1.11:50051","seeds":["192.168.1.11:50051","192.168.1.12:50051","192.168.1.13:50051"],"label":"T2"}
+{"t_wall":1797195426.077537,"t_mono":21111.130082074,"replica":"0c159816284c46a19d6374340e5970a7","ev":"join","via":"192.168.1.12:50051","ok":false,"entries":0,"members":0,"bytes":0}
+{"t_wall":1797195426.081103,"t_mono":21111.133647494,"replica":"0c159816284c46a19d6374340e5970a7","ev":"join","via":"192.168.1.13:50051","ok":false,"entries":0,"members":0,"bytes":0}
+{"t_wall":1797195427.082824,"t_mono":21112.135357825,"replica":"0c159816284c46a19d6374340e5970a7","ev":"stats","cpu_user":0.19,"cpu_sys":0.05,"entries":0,"tombstones":0,"value_bytes":0,"clock":0,"outbox":0,"alive":2,"gone":0,"left":0}
+{"t_wall":1797195427.086832,"t_mono":21112.139366602,"replica":"0c159816284c46a19d6374340e5970a7","ev":"member","peer":"50c6d769a9374bf094485704ad766896","address":"192.168.1.13:50051","status":"alive"}
+{"t_wall":1797195427.086983,"t_mono":21112.139517418,"replica":"0c159816284c46a19d6374340e5970a7","ev":"member","peer":"d8932fd8b67f4932b06967fbf24c33b8","address":"192.168.1.12:50051","status":"alive"}
+{"t_wall":1797195428.085956,"t_mono":21113.138480269,"replica":"0c159816284c46a19d6374340e5970a7","ev":"stats","cpu_user":0.2,"cpu_sys":0.06,"entries":0,"tombstones":0,"value_bytes":0,"clock":0,"outbox":0,"alive":2,"gone":0,"left":0}
+{"t_wall":1797195428.0863822,"t_mono":21113.138905715,"replica":"0c159816284c46a19d6374340e5970a7","ev":"sync","peer":"d8932fd8b67f4932b06967fbf24c33b8","sent":0,"received":0,"applied":0,"ok":true,"ms":3.118,"sent_bytes":0,"received_bytes":0}
+{"t_wall":1797195429.0894442,"t_mono":21114.141958229,"replica":"0c159816284c46a19d6374340e5970a7","ev":"stats","cpu_user":0.21,"cpu_sys":0.07,"entries":0,"tombstones":0,"value_bytes":0,"clock":0,"outbox":0,"alive":2,"gone":0,"left":0}
+{"t_wall":1797195430.091059,"t_mono":21115.143562636,"replica":"0c159816284c46a19d6374340e5970a7","ev":"sync","peer":"d8932fd8b67f4932b06967fbf24c33b8","sent":0,"received":0,"applied":0,"ok":true,"ms":3.323,"sent_bytes":0,"received_bytes":0}
+{"t_wall":1797195430.093861,"t_mono":21115.14636432,"replica":"0c159816284c46a19d6374340e5970a7","ev":"stats","cpu_user":0.24,"cpu_sys":0.09,"entries":0,"tombstones":0,"value_bytes":0,"clock":0,"outbox":0,"alive":2,"gone":0,"left":0}
+{"t_wall":1797195430.8856478,"t_mono":21115.938144089,"replica":"0c159816284c46a19d6374340e5970a7","ev":"leave","stage":"start"}
+{"t_wall":1797195430.8877618,"t_mono":21115.940256859,"replica":"0c159816284c46a19d6374340e5970a7","ev":"sync","peer":"d8932fd8b67f4932b06967fbf24c33b8","sent":0,"received":0,"applied":0,"ok":true,"ms":1.97,"sent_bytes":0,"received_bytes":0}
+{"t_wall":1797195430.893332,"t_mono":21115.94582699,"replica":"0c159816284c46a19d6374340e5970a7","ev":"leave","stage":"done"}
+{"t_wall":1797195430.921899,"t_mono":21115.974394393,"replica":"0c159816284c46a19d6374340e5970a7","ev":"stop"}

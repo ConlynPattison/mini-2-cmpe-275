@@ -1,0 +1,37 @@
+{
+  "host": "LAPTOP-A330TEPT",
+  "local_ips": [
+    "192.168.1.13"
+  ],
+  "measured_at": 1797195300.1104727,
+  "samples_requested": 20,
+  "peers": {
+    "192.168.1.11:50051": {
+      "reachable": true,
+      "replica_id": "0c159816284c46a19d6374340e5970a7",
+      "samples": 20,
+      "rtt_min_ms": 1.453,
+      "rtt_median_ms": 1.719,
+      "offset_ms": 130125.074,
+      "offset_error_ms": 0.727
+    },
+    "192.168.1.12:50051": {
+      "reachable": true,
+      "replica_id": "d8932fd8b67f4932b06967fbf24c33b8",
+      "samples": 20,
+      "rtt_min_ms": 2.193,
+      "rtt_median_ms": 3.177,
+      "offset_ms": -3966.424,
+      "offset_error_ms": 1.097
+    },
+    "192.168.1.13:50051": {
+      "reachable": true,
+      "replica_id": "50c6d769a9374bf094485704ad766896",
+      "samples": 20,
+      "rtt_min_ms": 0.815,
+      "rtt_median_ms": 1.033,
+      "offset_ms": 0.075,
+      "offset_error_ms": 0.407
+    }
+  }
+}
